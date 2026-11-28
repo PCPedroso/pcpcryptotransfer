@@ -1,0 +1,103 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root,
+:root[data-theme="light-alabaster"] {
+  --app-bg: #f8fafc;
+  --app-surface: #ffffff;
+  --app-surface-alt: #f1f5f9;
+  --app-border: #e2e8f0;
+  --app-text: #0f172a;
+  --app-text-muted: #64748b;
+  --app-accent: #0f766e;
+  --app-accent-hover: #115e59;
+  --app-accent-soft: #f0fdfa;
+  --app-accent-fg: #0f766e;
+}
+
+:root[data-theme="light-mineral"] {
+  --app-bg: #f1f5f9;
+  --app-surface: #ffffff;
+  --app-surface-alt: #e2e8f0;
+  --app-border: #cbd5e1;
+  --app-text: #0f172a;
+  --app-text-muted: #475569;
+  --app-accent: #1d4ed8;
+  --app-accent-hover: #1e40af;
+  --app-accent-soft: #eff6ff;
+  --app-accent-fg: #1d4ed8;
+}
+
+:root[data-theme="light-emerald"] {
+  --app-bg: #f4f9f7;
+  --app-surface: #ffffff;
+  --app-surface-alt: #ebf3f0;
+  --app-border: #d5e5de;
+  --app-text: #0c1f17;
+  --app-text-muted: #4b6358;
+  --app-accent: #047857;
+  --app-accent-hover: #065f46;
+  --app-accent-soft: #ecfdf5;
+  --app-accent-fg: #047857;
+}
+
+:root[data-theme="dark-slate"] {
+  --app-bg: #0b1120;
+  --app-surface: #111827;
+  --app-surface-alt: #1e293b;
+  --app-border: #1e293b;
+  --app-text: #f1f5f9;
+  --app-text-muted: #94a3b8;
+  --app-accent: #0d9488;
+  --app-accent-hover: #0f766e;
+  --app-accent-soft: rgba(20, 184, 166, 0.14);
+  --app-accent-fg: #2dd4bf;
+}
+
+:root[data-theme="dark-graphite"] {
+  --app-bg: #09090b;
+  --app-surface: #141417;
+  --app-surface-alt: #202024;
+  --app-border: #27272a;
+  --app-text: #fafafa;
+  --app-text-muted: #a1a1aa;
+  --app-accent: #059669;
+  --app-accent-hover: #047857;
+  --app-accent-soft: rgba(16, 185, 129, 0.14);
+  --app-accent-fg: #34d399;
+}
+
+:root[data-theme="dark-ocean"] {
+  --app-bg: #060d1a;
+  --app-surface: #0d182b;
+  --app-surface-alt: #16243d;
+  --app-border: #1e3152;
+  --app-text: #f0f6ff;
+  --app-text-muted: #93a8c7;
+  --app-accent: #0891b2;
+  --app-accent-hover: #0e7490;
+  --app-accent-soft: rgba(6, 182, 212, 0.15);
+  --app-accent-fg: #22d3ee;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--app-bg);
+    color: var(--app-text);
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

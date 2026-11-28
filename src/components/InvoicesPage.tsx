@@ -1,0 +1,433 @@
+import { useState } from 'react';
+import { CheckCircle2, CreditCard, ShieldCheck, X } from 'lucide-react';
+import { MAINNET_NETWORKS, getNetworkConfig, type NetworkKey, type TokenSymbol } from '../../shared/networks.ts';
+import {
+  TIER_CYCLE_META,
+  formatBrlFromCents,
+  formatUsdFromMicros,
+  type LimitUsageSummary,
+  type QuoteSnapshot,
+} from '../../shared/types.ts';
+import { apiRequest } from '../lib/api.ts';
+import {
+  executeDirectErc20Transfer,
+  signTypedDataWithWallet,
+  type ConnectedWalletState,
+} from '../lib/wallet.ts';
+
+export interface InvoiceItem {
+  id: string;
+  period_start: string;
+  period_end: string;
+  due_at: string;
+  total_usd_micros: number;
+  total_brl_cents: number;
+  paid_usd_micros: number;
+  paid_brl_cents: number;
+  status: 'aberta' | 'fechada' | 'paga' | 'vencida';
+}
+
+export interface FeeEntryItem {
+  id: string;
+  op_type: 'send' | 'charge';
+  op_id: string;
+  base_brl_cents: number;
+  bps: number;
+  fee_usd_micros: number;
+  rate_usd_brl: number;
+  fee_brl_cents: number;
+  status: string;
+  created_at: string;
+}
+
+interface Props {
+  wallet: ConnectedWalletState;
+  invoices: InvoiceItem[];
+  feeEntries: FeeEntryItem[];
+  reconciliation: {
+    ledgerTotalUsdMicros: number;
+    invoicesTotalUsdMicros: number;
+    diffUsdMicros: number;
+    balanced: boolean;
+  } | null;
+  limits: LimitUsageSummary | null;
+  quote: QuoteSnapshot | null;
+  onRefresh: () => Promise<void>;
+}
+
+const STEP_UP_TYPES = {
+  StepUpAction: [
+    { name: 'action', type: 'string' },
+    { name: 'target', type: 'string' },
+    { name: 'nonce', type: 'string' },
+    { name: 'timestamp', type: 'uint256' },
+  ],
+} as const;
+
+export function InvoicesPage({
+  wallet,
+  invoices,
+  feeEntries,
+  reconciliation,
+  limits,
+  quote,
+  onRefresh,
+}: Props) {
+  const [payingInv, setPayingInv] = useState<InvoiceItem | null>(null);
+  const [payNet, setPayNet] = useState<NetworkKey>('base');
+  const [payTok, setPayTok] = useState<TokenSymbol>('USDC');
+  const [payBrlText, setPayBrlText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const cycleMeta = limits ? TIER_CYCLE_META[limits.tier] : TIER_CYCLE_META.N0;
+  const oldestOpenFee = feeEntries.find((e) => e.status === 'aberta' || e.status === 'em_fatura');
+  const oldestAgeDays = oldestOpenFee
+    ? Math.floor((Date.now() - new Date(oldestOpenFee.created_at).getTime()) / 86400_000)
+    : 0;
+
+  function openSettleModal(inv: InvoiceItem) {
+    const remaining = Math.max(100, inv.total_brl_cents - inv.paid_brl_cents);
+    setPayingInv(inv);
+    setPayBrlText((remaining / 100).toFixed(2).replace('.', ','));
+    setPayNet('base');
+    setPayTok('USDC');
+    setError(null);
+  }
+
+  async function handleSettle(e: React.FormEvent) {
+    e.preventDefault();
+    if (!payingInv) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const brlCentsToPay = Math.round(Number(payBrlText.replace(/\./g, '').replace(',', '.')) * 100);
+      if (!Number.isFinite(brlCentsToPay) || brlCentsToPay <= 0) {
+        throw new Error('Informe um valor válido em R$.');
+      }
+
+      const netCfg = getNetworkConfig(payNet)!;
+      const tokCfg = netCfg.tokens[payTok];
+      if (!tokCfg) {
+        throw new Error(`Token ${payTok} não disponível na rede ${netCfg.name}.`);
+      }
+
+      const rate = quote?.usdBrl ?? 5.75;
+      const usdMicros = Math.max(10_000, Math.round(((brlCentsToPay / 100) / rate) * 1_000_000));
+      const amountSmallest = ((BigInt(usdMicros) * 10n ** BigInt(tokCfg.decimals)) / 1_000_000n).toString();
+
+      const nonce = crypto.randomUUID();
+      const timestamp = Math.floor(Date.now() / 1000);
+      const stepUpSig = await signTypedDataWithWallet(wallet, {
+        domain: { name: 'PCP Crypto Transfer', version: '1', chainId: wallet.chainId },
+        types: STEP_UP_TYPES,
+        primaryType: 'StepUpAction',
+        message: {
+          action: 'quitar_fatura',
+          target: payingInv.id,
+          nonce,
+          timestamp: BigInt(timestamp),
+        },
+      });
+
+      const txHash = await executeDirectErc20Transfer({
+        wallet,
+        networkKey: payNet,
+        tokenSymbol: payTok,
+        to: netCfg.treasuryAddress,
+        amountSmallest,
+      });
+
+      await apiRequest(`/invoices/${payingInv.id}/payments`, {
+        method: 'POST',
+        body: {
+          network: payNet,
+          token: payTok,
+          brlCentsToPay,
+          txHash,
+          stepUp: {
+            chainId: wallet.chainId,
+            nonce,
+            timestamp,
+            signature: stepUpSig,
+          },
+        },
+      });
+
+      setPayingInv(null);
+      setFeedback('Quitação registrada e abatida nos lançamentos mais antigos (FIFO).');
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao quitar fatura.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+          <div className="text-xs font-medium text-[var(--app-text-muted)]">1. Trava de valor pendente</div>
+          <div className="mt-2 font-mono text-xl font-semibold text-[var(--app-text)] tabular-nums">
+            {formatBrlFromCents(limits?.pendingFeeBrlCents ?? 0)}{' '}
+            <span className="text-xs font-normal text-[var(--app-text-muted)]">
+              / {formatBrlFromCents(cycleMeta.pendingFeeCapBrlCents)}
+            </span>
+          </div>
+          <p className="mt-1.5 text-xs text-[var(--app-text-muted)]">
+            Teto de 1% do limite mensal do nível {cycleMeta.label}.
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+          <div className="text-xs font-medium text-[var(--app-text-muted)]">2. Ciclo de fechamento</div>
+          <div className="mt-2 font-mono text-xl font-semibold text-[var(--app-text)] tabular-nums">
+            {cycleMeta.invoiceCloseDays} dias{' '}
+            <span className="text-xs font-normal text-[var(--app-text-muted)]">
+              (+{cycleMeta.invoicePayGraceDays}d p/ pagar)
+            </span>
+          </div>
+          <p className="mt-1.5 text-xs text-[var(--app-text-muted)]">
+            Corte às 23:59 (America/Sao_Paulo). Sem juros ou multa por atraso.
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+          <div className="text-xs font-medium text-[var(--app-text-muted)]">3. Idade máxima da taxa</div>
+          <div className="mt-2 font-mono text-xl font-semibold text-[var(--app-text)] tabular-nums">
+            {oldestAgeDays} dias{' '}
+            <span className="text-xs font-normal text-[var(--app-text-muted)]">/ {cycleMeta.maxFeeAgeDays} dias</span>
+          </div>
+          <p className="mt-1.5 text-xs text-[var(--app-text-muted)]">
+            2 faturas vencidas em 6 meses rebaixam o nível e travam promoções por 90 dias.
+          </p>
+        </div>
+      </div>
+
+      {feedback && (
+        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+          {feedback}
+        </div>
+      )}
+
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--app-border)] pb-4">
+          <div>
+            <h2 className="text-base font-semibold text-[var(--app-text)]">Faturas de taxas</h2>
+            <p className="text-xs text-[var(--app-text-muted)]">
+              Você pode quitar parcial ou totalmente a qualquer momento enviando para o tesouro oficial.
+            </p>
+          </div>
+          {reconciliation && (
+            <div className="flex items-center gap-1.5 text-xs text-[var(--app-text-muted)]">
+              <CheckCircle2 className={`h-4 w-4 ${reconciliation.balanced ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600'}`} />
+              <span>
+                Conciliação diária: {reconciliation.balanced ? 'Livro e faturas balanceados' : 'Divergência detectada'}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {invoices.length === 0 ? (
+          <div className="py-10 text-center text-sm text-[var(--app-text-muted)]">
+            Nenhuma fatura gerada ainda. Taxas só são lançadas quando envios ou cobranças confirmam na rede.
+          </div>
+        ) : (
+          <div className="mt-2 divide-y divide-[var(--app-border)]">
+            {invoices.map((inv) => {
+              const remainingBrl = Math.max(0, inv.total_brl_cents - inv.paid_brl_cents);
+              const remainingUsd = Math.max(0, inv.total_usd_micros - inv.paid_usd_micros);
+              return (
+                <div key={inv.id} className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center">
+                  <div>
+                    <div className="flex items-center gap-2 text-sm font-medium text-[var(--app-text)]">
+                      <span>
+                        Ciclo {new Date(inv.period_start).toLocaleDateString('pt-BR')} a{' '}
+                        {new Date(inv.period_end).toLocaleDateString('pt-BR')}
+                      </span>
+                      <span className="text-xs text-[var(--app-text-muted)]">·</span>
+                      <span
+                        className={`text-xs font-semibold ${
+                          inv.status === 'paga'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : inv.status === 'vencida'
+                              ? 'text-red-600 dark:text-red-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        {inv.status.toUpperCase()}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-xs text-[var(--app-text-muted)]">
+                      Vencimento: {new Date(inv.due_at).toLocaleDateString('pt-BR')} · Total:{' '}
+                      {formatBrlFromCents(inv.total_brl_cents)} ({formatUsdFromMicros(inv.total_usd_micros)}) · Pago:{' '}
+                      {formatBrlFromCents(inv.paid_brl_cents)}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4 shrink-0">
+                    <div className="text-right font-mono tabular-nums">
+                      <div className="text-sm font-semibold text-[var(--app-text)]">
+                        {formatBrlFromCents(remainingBrl)}
+                      </div>
+                      <div className="text-[11px] text-[var(--app-text-muted)]">{formatUsdFromMicros(remainingUsd)} em aberto</div>
+                    </div>
+
+                    {inv.status !== 'paga' && remainingUsd > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => openSettleModal(inv)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--app-accent)] px-3.5 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)] whitespace-nowrap"
+                      >
+                        <CreditCard className="h-3.5 w-3.5" />
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6">
+        <div className="border-b border-[var(--app-border)] pb-4">
+          <h2 className="text-base font-semibold text-[var(--app-text)]">Livro de taxas (Lançamentos imutáveis)</h2>
+          <p className="text-xs text-[var(--app-text-muted)]">
+            Envio: 0,50% (piso US$ 0,05 / teto US$ 5,00) · Cobrança: 1,00% pago pelo cobrador (piso US$ 0,05 / teto US$ 10,00).
+          </p>
+        </div>
+
+        {feeEntries.length === 0 ? (
+          <div className="py-10 text-center text-sm text-[var(--app-text-muted)]">Nenhum lançamento de taxa ainda.</div>
+        ) : (
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--app-border)] text-[var(--app-text-muted)]">
+                  <th className="py-2.5 pr-3">Data</th>
+                  <th className="py-2.5 px-3">Operação</th>
+                  <th className="py-2.5 px-3 text-right">Base (R$)</th>
+                  <th className="py-2.5 px-3 text-right">Taxa (bps)</th>
+                  <th className="py-2.5 px-3 text-right">Valor Taxa</th>
+                  <th className="py-2.5 pl-3 text-right">Estado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--app-border)]">
+                {feeEntries.map((fe) => (
+                  <tr key={fe.id}>
+                    <td className="py-2.5 pr-3 text-[var(--app-text-muted)] tabular-nums">
+                      {new Date(fe.created_at).toLocaleString('pt-BR')}
+                    </td>
+                    <td className="py-2.5 px-3 font-medium text-[var(--app-text)]">
+                      {fe.op_type === 'send' ? 'Envio simples' : 'Cobrança recebida'}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-[var(--app-text)]">
+                      {formatBrlFromCents(fe.base_brl_cents)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-[var(--app-text-muted)]">
+                      {(fe.bps / 100).toFixed(2)}% ({fe.bps} bps)
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-medium text-[var(--app-text)] tabular-nums whitespace-nowrap">
+                      {formatBrlFromCents(fe.fee_brl_cents)} · {formatUsdFromMicros(fe.fee_usd_micros)}
+                    </td>
+                    <td className="py-2.5 pl-3 text-right font-medium capitalize text-[var(--app-text-muted)]">
+                      {fe.status.replace('_', ' ')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {payingInv && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <form onSubmit={handleSettle} className="w-full max-w-md rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 space-y-4">
+            <div className="flex items-start justify-between border-b border-[var(--app-border)] pb-3">
+              <div>
+                <h3 className="text-base font-semibold text-[var(--app-text)]">Quitar fatura ao Tesouro</h3>
+                <p className="text-xs text-[var(--app-text-muted)]">
+                  Pagamento direto da sua carteira registrada para o multisig do tesouro.
+                </p>
+              </div>
+              <button type="button" onClick={() => setPayingInv(null)} className="text-[var(--app-text-muted)] hover:text-[var(--app-text)]">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--app-text-muted)]">Rede e Token aceitos</label>
+              <div className="mt-1 grid grid-cols-2 gap-2">
+                <select
+                  value={payNet}
+                  onChange={(e) => {
+                    const next = e.target.value as NetworkKey;
+                    setPayNet(next);
+                    const cfg = getNetworkConfig(next);
+                    const toks = cfg ? (Object.keys(cfg.tokens) as TokenSymbol[]) : ['USDC' as TokenSymbol];
+                    if (!toks.includes(payTok)) setPayTok(toks[0]);
+                  }}
+                  className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
+                >
+                  {MAINNET_NETWORKS.map((n) => (
+                    <option key={n.key} value={n.key}>
+                      {n.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={payTok}
+                  onChange={(e) => setPayTok(e.target.value as TokenSymbol)}
+                  className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
+                >
+                  {Object.keys(getNetworkConfig(payNet)?.tokens ?? {}).map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--app-text-muted)]">Valor a quitar em R$ (parcial ou total)</label>
+              <input
+                type="text"
+                required
+                value={payBrlText}
+                onChange={(e) => setPayBrlText(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 font-mono text-sm text-[var(--app-text)]"
+              />
+            </div>
+
+            <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] p-3 text-xs text-[var(--app-text-muted)] space-y-1">
+              <div className="flex items-center gap-1.5 font-medium text-[var(--app-text)]">
+                <ShieldCheck className="h-4 w-4 text-[var(--app-accent-fg)]" />
+                Tesouro oficial ({getNetworkConfig(payNet)?.name})
+              </div>
+              <div className="break-all font-mono text-[11px]">{getNetworkConfig(payNet)?.treasuryAddress}</div>
+              <p className="text-[11px]">
+                Pagamento a maior fica como crédito para a próxima fatura; nunca há devolução automática.
+              </p>
+            </div>
+
+            {error && <p className="text-xs font-medium text-red-600 dark:text-red-400">{error}</p>}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50"
+            >
+              {busy ? 'Assinando EIP-712 e enviando...' : 'Assinar step-up e transferir ao Tesouro'}
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

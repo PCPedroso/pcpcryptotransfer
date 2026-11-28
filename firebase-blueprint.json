@@ -1,0 +1,320 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private Google-authenticated user profile stored under the owner's private subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the authenticated owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Google account display name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Google profile avatar URL.",
+          "minLength": 0,
+          "maxLength": 512
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": ["uid", "email", "displayName", "photoURL", "createdAt", "updatedAt"]
+    },
+    "LinkedWallet": {
+      "title": "LinkedWallet",
+      "description": "EVM wallet linked to the verified Google account so the connection persists across logouts and deployments.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "address": {
+          "type": "string",
+          "minLength": 42,
+          "maxLength": 42,
+          "pattern": "^0x[a-fA-F0-9]{40}$"
+        },
+        "providerKind": {
+          "type": "string",
+          "enum": ["metamask", "rabby", "coinbase", "other", "sandbox-a", "sandbox-b"]
+        },
+        "providerLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "chainId": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerUid", "address", "providerKind", "providerLabel", "chainId", "createdAt", "updatedAt"]
+    },
+    "SavedContact": {
+      "title": "SavedContact",
+      "description": "Persistent recipient contact belonging to the authenticated Google user and their wallet.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "walletAddress": {
+          "type": "string",
+          "minLength": 42,
+          "maxLength": 42,
+          "pattern": "^0x[a-fA-F0-9]{40}$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50
+        },
+        "address": {
+          "type": "string",
+          "minLength": 42,
+          "maxLength": 42,
+          "pattern": "^0x[a-fA-F0-9]{40}$"
+        },
+        "network": {
+          "type": "string",
+          "enum": ["base", "base-sepolia", "polygon", "arbitrum", "optimism", "bsc"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["em_carencia", "ativo", "bloqueado"]
+        },
+        "graceUntil": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "linkId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "serverCreatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "serverUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "walletAddress",
+        "nickname",
+        "address",
+        "network",
+        "status",
+        "graceUntil",
+        "linkId",
+        "createdAt",
+        "updatedAt",
+        "serverCreatedAt",
+        "serverUpdatedAt"
+      ]
+    },
+    "SavedTransfer": {
+      "title": "SavedTransfer",
+      "description": "Persistent transfer record backed up to Firestore so history survives deployments.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "walletAddress": {
+          "type": "string",
+          "minLength": 42,
+          "maxLength": 42,
+          "pattern": "^0x[a-fA-F0-9]{40}$"
+        },
+        "contactId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "recipientAddress": {
+          "type": "string",
+          "minLength": 42,
+          "maxLength": 42,
+          "pattern": "^0x[a-fA-F0-9]{40}$"
+        },
+        "recipientNickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "token": {
+          "type": "string",
+          "enum": ["USDC", "USDT"]
+        },
+        "network": {
+          "type": "string",
+          "enum": ["base", "base-sepolia", "polygon", "arbitrum", "optimism", "bsc"]
+        },
+        "amountSmallest": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[0-9]+$"
+        },
+        "tokenDecimals": {
+          "type": "integer"
+        },
+        "brlCents": {
+          "type": "integer"
+        },
+        "feeBps": {
+          "type": "integer"
+        },
+        "feeUsdMicros": {
+          "type": "integer"
+        },
+        "feeBrlCents": {
+          "type": "integer"
+        },
+        "txHash": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pendente", "confirmado", "falhou"]
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "confirmedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "serverCreatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "serverUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "walletAddress",
+        "contactId",
+        "recipientAddress",
+        "recipientNickname",
+        "token",
+        "network",
+        "amountSmallest",
+        "tokenDecimals",
+        "brlCents",
+        "feeBps",
+        "feeUsdMicros",
+        "feeBrlCents",
+        "txHash",
+        "status",
+        "createdAt",
+        "confirmedAt",
+        "serverCreatedAt",
+        "serverUpdatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/profile": {
+      "schema": {
+        "$ref": "#/entities/UserPrivateProfile"
+      },
+      "description": "Private Google user profile document, strictly readable and writable only by the verified owner."
+    },
+    "/users/{userId}/private/wallet": {
+      "schema": {
+        "$ref": "#/entities/LinkedWallet"
+      },
+      "description": "Linked EVM wallet metadata persisted for the verified Google account across logouts and deployments."
+    },
+    "/users/{userId}/contacts/{contactId}": {
+      "schema": {
+        "$ref": "#/entities/SavedContact"
+      },
+      "description": "Persistent recipient contacts owned by the verified Google user."
+    },
+    "/users/{userId}/transfers/{transferId}": {
+      "schema": {
+        "$ref": "#/entities/SavedTransfer"
+      },
+      "description": "Persistent transfer history records owned by the verified Google user."
+    }
+  }
+}

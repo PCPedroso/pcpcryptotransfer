@@ -1,0 +1,284 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEvmAddress(addr) {
+      return addr is string && addr.size() == 42 && addr.matches('^0x[a-fA-F0-9]{40}$');
+    }
+
+    function isValidNetwork(net) {
+      return net is string && net in ['base', 'base-sepolia', 'polygon', 'arbitrum', 'optimism', 'bsc'];
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidUserPrivateProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.email == request.auth.token.email
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.photoURL is string
+        && data.photoURL.size() <= 512
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLinkedWallet(data, userId) {
+      return data.keys().hasAll(['ownerUid', 'address', 'providerKind', 'providerLabel', 'chainId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'address', 'providerKind', 'providerLabel', 'chainId', 'createdAt', 'updatedAt'])
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.ownerUid == userId
+        && isValidId(data.ownerUid)
+        && isValidEvmAddress(data.address)
+        && data.providerKind is string
+        && data.providerKind in ['metamask', 'rabby', 'coinbase', 'other', 'sandbox-a', 'sandbox-b']
+        && data.providerLabel is string
+        && data.providerLabel.size() >= 1
+        && data.providerLabel.size() <= 64
+        && data.chainId is int
+        && data.chainId > 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedContact(data, userId, contactId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'walletAddress', 'nickname', 'address',
+          'network', 'status', 'graceUntil', 'linkId', 'createdAt',
+          'updatedAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'walletAddress', 'nickname', 'address',
+          'network', 'status', 'graceUntil', 'linkId', 'createdAt',
+          'updatedAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.id is string
+        && data.id == contactId
+        && isValidId(data.id)
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.ownerUid == userId
+        && isValidEvmAddress(data.walletAddress)
+        && data.nickname is string
+        && data.nickname.size() >= 2
+        && data.nickname.size() <= 50
+        && isValidEvmAddress(data.address)
+        && isValidNetwork(data.network)
+        && data.status is string
+        && data.status in ['em_carencia', 'ativo', 'bloqueado']
+        && data.graceUntil is string
+        && data.graceUntil.size() >= 1
+        && data.graceUntil.size() <= 40
+        && data.linkId is string
+        && data.linkId.size() <= 128
+        && data.createdAt is string
+        && data.createdAt.size() >= 1
+        && data.createdAt.size() <= 40
+        && data.updatedAt is string
+        && data.updatedAt.size() >= 1
+        && data.updatedAt.size() <= 40
+        && data.serverCreatedAt is timestamp
+        && data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidSavedTransfer(data, userId, transferId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'walletAddress', 'contactId', 'recipientAddress',
+          'recipientNickname', 'token', 'network', 'amountSmallest', 'tokenDecimals',
+          'brlCents', 'feeBps', 'feeUsdMicros', 'feeBrlCents', 'txHash',
+          'status', 'createdAt', 'confirmedAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'walletAddress', 'contactId', 'recipientAddress',
+          'recipientNickname', 'token', 'network', 'amountSmallest', 'tokenDecimals',
+          'brlCents', 'feeBps', 'feeUsdMicros', 'feeBrlCents', 'txHash',
+          'status', 'createdAt', 'confirmedAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.id is string
+        && data.id == transferId
+        && isValidId(data.id)
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.ownerUid == userId
+        && isValidEvmAddress(data.walletAddress)
+        && data.contactId is string
+        && data.contactId.size() >= 1
+        && data.contactId.size() <= 128
+        && isValidEvmAddress(data.recipientAddress)
+        && data.recipientNickname is string
+        && data.recipientNickname.size() >= 1
+        && data.recipientNickname.size() <= 60
+        && data.token is string
+        && data.token in ['USDC', 'USDT']
+        && isValidNetwork(data.network)
+        && data.amountSmallest is string
+        && data.amountSmallest.size() >= 1
+        && data.amountSmallest.size() <= 80
+        && data.amountSmallest.matches('^[0-9]+$')
+        && data.tokenDecimals is int
+        && data.tokenDecimals >= 0
+        && data.tokenDecimals <= 18
+        && data.brlCents is int
+        && data.brlCents > 0
+        && data.feeBps is int
+        && data.feeBps >= 0
+        && data.feeBps <= 200
+        && data.feeUsdMicros is int
+        && data.feeUsdMicros >= 0
+        && data.feeBrlCents is int
+        && data.feeBrlCents >= 0
+        && data.txHash is string
+        && data.txHash.size() <= 128
+        && data.status is string
+        && data.status in ['pendente', 'confirmado', 'falhou']
+        && data.createdAt is string
+        && data.createdAt.size() >= 1
+        && data.createdAt.size() <= 40
+        && data.confirmedAt is string
+        && data.confirmedAt.size() <= 40
+        && data.serverCreatedAt is timestamp
+        && data.serverUpdatedAt is timestamp;
+    }
+
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    match /users/{userId}/private/profile {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/private/wallet {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidLinkedWallet(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidLinkedWallet(incoming(), userId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['address', 'providerKind', 'providerLabel', 'chainId', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    match /users/{userId}/contacts/{contactId} {
+      allow get: if isValidId(userId) && isValidId(contactId) && isOwner(userId);
+      allow list: if isValidId(userId)
+        && isOwner(userId)
+        && resource.data.ownerUid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(contactId)
+        && isOwner(userId)
+        && isValidSavedContact(incoming(), userId, contactId)
+        && incoming().serverCreatedAt == request.time
+        && incoming().serverUpdatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(contactId)
+        && isOwner(userId)
+        && isValidSavedContact(incoming(), userId, contactId)
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().walletAddress == existing().walletAddress
+        && incoming().network == existing().network
+        && incoming().createdAt == existing().createdAt
+        && incoming().serverCreatedAt == existing().serverCreatedAt
+        && incoming().serverUpdatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'address', 'status', 'graceUntil', 'linkId', 'updatedAt', 'serverUpdatedAt']);
+      allow delete: if isValidId(userId) && isValidId(contactId) && isOwner(userId);
+    }
+
+    match /users/{userId}/transfers/{transferId} {
+      allow get: if isValidId(userId) && isValidId(transferId) && isOwner(userId);
+      allow list: if isValidId(userId)
+        && isOwner(userId)
+        && resource.data.ownerUid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(transferId)
+        && isOwner(userId)
+        && isValidSavedTransfer(incoming(), userId, transferId)
+        && incoming().serverCreatedAt == request.time
+        && incoming().serverUpdatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(transferId)
+        && isOwner(userId)
+        && isValidSavedTransfer(incoming(), userId, transferId)
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().walletAddress == existing().walletAddress
+        && incoming().contactId == existing().contactId
+        && incoming().recipientAddress == existing().recipientAddress
+        && incoming().token == existing().token
+        && incoming().network == existing().network
+        && incoming().amountSmallest == existing().amountSmallest
+        && incoming().tokenDecimals == existing().tokenDecimals
+        && incoming().brlCents == existing().brlCents
+        && incoming().feeBps == existing().feeBps
+        && incoming().feeUsdMicros == existing().feeUsdMicros
+        && incoming().feeBrlCents == existing().feeBrlCents
+        && incoming().createdAt == existing().createdAt
+        && incoming().serverCreatedAt == existing().serverCreatedAt
+        && incoming().serverUpdatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['txHash', 'status', 'confirmedAt', 'serverUpdatedAt']);
+      allow delete: if false;
+    }
+  }
+}

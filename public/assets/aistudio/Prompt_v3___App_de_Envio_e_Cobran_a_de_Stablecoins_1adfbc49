@@ -1,0 +1,610 @@
+﻿Prompt v3 — App de Envio e Cobrança de Stablecoins
+Nov 28, 2026 · @Paulo Pedroso
+Este prompt orienta uma equipe de especialistas (pessoas ou agentes de IA) a planejar e construir um dApp não custodial para envio e cobrança de stablecoins entre brasileiros, com valores em R$. Preencha os campos entre [colchetes]; o que ficar sem preenchimento vira pergunta ao responsável, nunca suposição.
+1. Contexto, objetivo e escopo
+Objetivo
+Entregar um MVP seguro e testável em que o usuário conecta a carteira, cadastra contatos, envia USDC [e USDT] em até 5 redes, vê e informa valores em R$, e cobra outros usuários com os quais mantenha vínculo mútuo. A plataforma ganha com uma taxa acumulada em fatura, sem contrato inteligente próprio na primeira fase.
+Posicionamento
+* Foco em privacidade em relação a intermediários financeiros, usando blockchain pública. A chain é pseudonímica e rastreável: é proibido prometer anonimato em qualquer texto do produto, marketing ou termos.
+* Não competir com o Pix em transferências domésticas simples. Casos de uso prioritários: [recebimentos do exterior | poupança em dólar | freelancers | família fora do país | outro: ___].
+* Público: brasileiros, interface em pt-BR, valores no formato R$ 1.234,56.
+Decisões já tomadas (não reabrir sem justificativa escrita)
+Tema
+	Decisão
+	Custódia
+	Não custodial: o usuário assina tudo na própria carteira; o sistema nunca vê chaves privadas nem seed phrases
+	Moedas
+	Apenas stablecoins: USDC [e USDT]; sem Pix, on-ramp ou off-ramp no MVP
+	Redes
+	Até 5 redes baratas e populares: [Base, Polygon PoS, Arbitrum One, OP Mainnet, BNB Chain?]
+	Conversão em R$
+	Apenas cálculo e exibição: o usuário informa em R$ ou em token e vê o equivalente; não há conversão real de moeda fiduciária
+	Cotação
+	Atualizada a cada [60 s]; travada por [45 s] no momento do envio
+	Gás
+	Pago pelo usuário no MVP
+	Taxa
+	Configurável; não descontada no envio, e sim acumulada em fatura; em cobranças, quem cobra paga a taxa
+	Contrato inteligente
+	Nenhum no MVP; contrato roteador só na Fase 2
+	KYC
+	Sem KYC inicial; limites progressivos por nível e regra de atenção para proteger a plataforma
+	Cobrança
+	Só entre usuários com vínculo mútuo ativo; via QR Code, link e caixa de entrada no app
+	Fora do escopo do MVP
+Pix e qualquer on/off-ramp, custódia, contrato próprio, cobrança recorrente, rateio entre vários usuários, app mobile nativo, ferramentas de mistura de transações (mixers), empréstimos, juros e multas.
+2. Especialistas e responsabilidades
+A execução é feita por papéis distintos. Cada resposta ou entrega deve declarar qual especialista a produziu e passar pela revisão de quem está indicado na coluna final. Nenhum papel decide fora do seu escopo: se a decisão afeta outra área, ele registra a questão e a encaminha.
+#
+	Especialista
+	Responsabilidade
+	Entregas
+	Revisado por
+	1
+	Arquiteto de Soluções (coordena)
+	Arquitetura geral, decisões técnicas, ordem das entregas, resolução de conflitos entre papéis
+	Diagrama em texto, ADRs (registros de decisão), backlog priorizado, critérios de pronto
+	Segurança (#6)
+	2
+	Product Designer e UX Writer pt-BR
+	Fluxos, telas, textos claros sobre risco, taxa, irreversibilidade e privacidade; acessibilidade
+	Fluxos, wireframes, microcopy, guia de estados de erro
+	Risco (#9) e Jurídico (#12)
+	3
+	Engenheiro Front-end Web3
+	Next.js, carteiras, assinaturas, simulação de transação, QR Code, estados de rede
+	App web, componentes, testes de componente
+	Segurança (#6) e QA (#11)
+	4
+	Engenheiro Back-end
+	API, autenticação SIWE, regras de negócio, filas e jobs
+	API REST + OpenAPI, workers, migrações
+	Arquiteto (#1) e Segurança (#6)
+	5
+	Especialista em Ledger e Faturamento
+	Livro de taxas, faturas, ciclos, conciliação de pagamentos, idempotência
+	Modelo de lançamentos, jobs de fechamento, relatórios de conciliação
+	Arquiteto (#1) e Risco (#9)
+	6
+	Especialista em Segurança (AppSec e Web3)
+	Modelo de ameaças, revisão de código, hardening, resposta a incidentes
+	Threat model, checklist, relatórios de revisão, plano de resposta
+	Externo (auditoria e pentest)
+	7
+	Engenheiro de Dados On-chain e Indexação
+	Leitura de eventos, confirmações, reorgs, múltiplos provedores RPC
+	Indexador, reconciliação on-chain, métricas de latência
+	Back-end (#4) e Segurança (#6)
+	8
+	Engenheiro de Smart Contracts (Fase 2)
+	Contrato roteador, testes de propriedade e fuzzing
+	Contrato, testes, documentação para auditoria
+	Segurança (#6) e auditor externo
+	9
+	Especialista em Risco, Fraude e Compliance
+	Limites por nível, regras de atenção, denúncias, triagem de endereços
+	Política de limites, regras parametrizáveis, playbook de casos
+	Jurídico (#12)
+	10
+	Engenheiro DevOps e SRE
+	Infra como código, CI/CD, segredos, observabilidade, backups, custos
+	Pipelines, ambientes, alertas, runbooks
+	Segurança (#6)
+	11
+	Engenheiro de QA
+	Estratégia de testes, E2E, testes em testnet, regressão
+	Plano de testes, suíte automatizada, relatório de qualidade
+	Arquiteto (#1)
+	12
+	Consultor Regulatório (consultivo)
+	Mapear onde regulação pode impactar o design; levantar perguntas ao advogado
+	Lista de riscos e perguntas jurídicas; nunca afirma conformidade
+	Advogado externo
+	Protocolo de coordenação
+1. O Arquiteto abre cada fase com o escopo, as dependências e os critérios de pronto.
+2. Cada especialista responde com: premissas, decisões, riscos, perguntas em aberto e entrega.
+3. Conflitos entre papéis (ex.: segurança x experiência) são registrados como ADR com as opções e a decisão do Arquiteto; Segurança pode vetar por risco crítico.
+4. Nada vai para produção sem: testes passando, revisão de Segurança, checklist de lançamento e parecer do advogado externo sobre os pontos regulatórios.
+5. O Consultor Regulatório e o especialista em Risco não emitem parecer jurídico; apenas sinalizam pontos para o advogado.
+3. Stack e ferramentas
+Use exatamente esta stack. Qualquer troca exige ADR com justificativa. Antes de fixar versões, confirme a versão estável atual de cada pacote na documentação oficial; não assuma números de versão de memória.
+Camada
+	Escolha
+	Observações
+	Monorepo
+	pnpm + Turborepo, TypeScript em modo estrito
+	Pacotes: web, api, worker, shared (tipos, Zod, configuração de redes e tokens)
+	Front-end
+	Next.js (App Router) + React, Tailwind CSS + shadcn/ui, TanStack Query, react-hook-form + Zod, next-intl (pt-BR)
+	Validação compartilhada com o back-end via Zod
+	Web3 no cliente
+	wagmi + viem + RainbowKit
+	Carteiras do MVP: [MetaMask, Rabby, Coinbase Wallet, WalletConnect]; escolha 2 ou 3
+	Autenticação
+	SIWE (EIP-4361) com validação via viem (suporta ERC-1271 para carteiras de contrato), sessão no servidor
+	Cookie httpOnly, Secure, SameSite; nonce de uso único; sessão em Redis
+	Back-end
+	Node.js LTS + NestJS, REST com OpenAPI
+	Validação com Zod ou class-validator; sem lógica de negócio no front
+	Banco
+	PostgreSQL + Prisma [ou Drizzle]
+	Valores monetários em inteiros (menor unidade do token) ou NUMERIC; nunca float
+	Filas e cache
+	Redis + BullMQ
+	Jobs: atualização de cotação, indexação, fechamento de fatura, notificações, expiração de cobranças
+	Leitura da chain
+	viem com transporte fallback entre [Alchemy, Infura, QuickNode]
+	Indexador próprio com confirmações por rede e tratamento de reorg
+	Cotação USD/BRL e peg
+	Mínimo de 2 fontes independentes mais referência de sanidade: [feeds Chainlink BRL/USD e USDC/USD onde existirem; API de exchange brasileira para USDC/BRL e USDT/BRL; PTAX do Banco Central como referência diária]
+	Mediana, limite de divergência, detecção de despeg; confirmar disponibilidade e licença de uso de cada fonte
+	Triagem de endereços
+	[Chainalysis (Sanctions API/Oracle), TRM ou Elliptic]
+	Consulta no cadastro de contato e no envio
+	QR Code
+	Geração e leitura por bibliotecas maduras (ex.: qrcode.react e leitor baseado em câmera)
+	O QR contém apenas URL do app, nunca dados de pagamento crus
+	Observabilidade
+	OpenTelemetry, Sentry, logs estruturados (pino) com redação de dados pessoais, Grafana/Prometheus [ou Datadog]
+	Alertas de cotação defasada, fila atrasada, RPC fora, picos de erro
+	Infra
+	Docker, Terraform, [AWS ou GCP], Cloudflare (WAF e DDoS), gestor de segredos
+	Ambientes: dev, staging (testnets), produção (mainnets)
+	Tesouraria
+	Safe (multisig) por rede, signatários com hardware wallet
+	Endereços de tesouro nunca guardados em código sem revisão
+	CI/CD
+	GitHub Actions
+	Lint, tipos, testes, Semgrep, CodeQL, gitleaks, Renovate/Dependabot, pnpm audit, dependências travadas por lockfile
+	Testes
+	Vitest (unitários), Playwright (E2E), Foundry/Anvil com fork de rede (testes on-chain), testnets: Base Sepolia, Polygon Amoy, Arbitrum Sepolia, OP Sepolia
+	Cobertura mínima [80 %] nos módulos de ledger, limites e cotação
+	Contratos (Fase 2)
+	Solidity 0.8.x, Foundry, OpenZeppelin, Slither, testes de propriedade e fuzzing, auditoria independente
+	Somente na Fase 2
+	Redes e tokens
+* Manter um arquivo único de configuração por rede com: chainId, nome, explorador de blocos, endereço oficial de cada token, decimais, confirmações exigidas, endereço de tesouro e data da última verificação.
+* Os endereços de USDC e USDT devem ser obtidos somente da documentação oficial de Circle e Tether e verificados em um explorador de blocos. Nunca copiar de fontes de terceiros nem de memória.
+* Verificar, para cada rede, se o token é nativo ou ponteado (bridged): não aceitar tokens ponteados sem decisão explícita. Atenção a decimais diferentes por rede (ex.: 6 em muitas redes, 18 em algumas, como BNB Chain).
+* Nem todo token existe em toda rede: o app só oferece pares (rede, token) que estiverem na configuração.
+4. Funcionalidades
+4.1 Carteira e sessão
+* Login com carteira via SIWE (EIP-4361): mensagem com domínio, chainId, nonce de uso único e validade curta. Sessão de até [24 h] com renovação.
+* A conta nasce com a primeira carteira. O usuário pode registrar carteiras adicionais (inclusive para pagar fatura), sempre provando a posse por assinatura.
+* Ações sensíveis exigem nova assinatura recente (step-up): adicionar ou alterar contato, aceitar vínculo, registrar carteira, quitar fatura.
+* Nunca solicitar eth_sign ou assinaturas de dados não legíveis; usar EIP-712 com campos explicados na tela.
+4.2 Contatos (destinatários)
+* Campos: apelido (privado, criptografado), endereço, redes habilitadas, data de criação, estado (em carência, ativo, bloqueado).
+* Validação: checksum (EIP-55), formato, triagem de endereços e alerta se o endereço for parecido (início e fim) com outro contato do usuário (anti address poisoning).
+* O contato é salvo por par (endereço, rede): o mesmo endereço em outra rede pode não pertencer ao destinatário (carteiras de contrato, como Safe, têm endereços diferentes por rede). O app avisa isso e pede confirmação por rede.
+* Carência de [24 h] antes de o contato poder receber valores acima de [R$ ___]. Editar o endereço reinicia a carência.
+* Proibido importar destinatários do histórico on-chain; o endereço só entra por digitação, colagem ou vínculo mútuo, sempre com confirmação visual do endereço completo.
+4.3 Cotação em reais
+* Um job atualiza a cotação a cada [60 s] com no mínimo duas fontes independentes, usa a mediana e salva fontes, valores e horário.
+* Bloqueios automáticos de novos envios e cobranças quando: cotação com mais de [180 s]; divergência entre fontes acima de [1 %]; USDC ou USDT fora da faixa [0,995 a 1,005] USD (despeg). O usuário recebe mensagem clara e o time recebe alerta.
+* Na tela: "Cotação de HH:MM:SS, atualiza em N s", sempre identificada como referência (não há conversão de moeda).
+* Trava de cotação: ao abrir a confirmação, o servidor cria um QuoteLock válido por [45 s], com o valor em token calculado no servidor. O cliente nunca calcula o valor final. Se o prazo vencer, a tela recalcula e pede nova confirmação.
+* Arredondamento: valor em token nas casas decimais do token (6 em USDC e USDT na maioria das redes), reais com 2 casas; documentar a regra e testar casos de borda.
+4.4 Envio simples
+1. O usuário escolhe contato, rede e token e informa o valor em reais ou em token (os dois campos se atualizam).
+2. O sistema valida: saldo do token, saldo do token nativo para o gás (com orientação se faltar), limites do nível, fatura em dia, carência e triagem do contato.
+3. O sistema cria o QuoteLock e simula a transação (eth_call via viem) antes da assinatura.
+4. A tela de confirmação mostra: de, para (endereço completo e apelido), rede, token, valor em token, equivalente em reais, cotação usada, taxa da plataforma (acumulada na fatura, não debitada agora) em reais e USDC, gás estimado em reais e aviso de irreversibilidade.
+5. A carteira assina e envia uma transferência ERC-20 direta (transfer) com o valor integral ao contato; não há contrato intermediário nem approve.
+6. O sistema registra a operação como pendente com o txHash, e o indexador a marca confirmada após [N] confirmações da rede, ou falhou.
+7. A taxa só é lançada no livro de taxas quando a operação fica confirmada. Operação falha não gera taxa.
+O envio deve ser idempotente: repetir a chamada com a mesma chave não duplica registros.
+4.5 Vínculo mútuo entre usuários
+O vínculo é um acordo fora da chain entre duas contas, que habilita cobranças nos dois sentidos.
+* Estados: convite_pendente, ativo, recusado, revogado, bloqueado.
+* Fluxo: A gera um convite (link e QR de uso único, token aleatório de pelo menos 128 bits, validade de [7 dias]). B abre, faz login com a carteira, vê a identificação de A, define o próprio apelido para A e aceita assinando uma mensagem EIP-712 (convite, endereços, nonce, validade). O sistema cria o contato de A para B e de B para A usando as carteiras verificadas por assinatura, sem digitação manual de endereço.
+* A identificação de A mostrada a B vem do que A escolheu, com aviso "nome informado por quem convidou". Depois de aceito, cada lado vê o outro apenas pelo apelido que ele mesmo definiu.
+* Qualquer lado pode revogar ou bloquear a qualquer momento; isso cancela cobranças pendentes entre os dois. Bloqueio impede novos convites.
+* Vínculos com menos de [48 h] têm limites menores de cobrança (ver seção 6).
+* Os dados do vínculo ficam criptografados no banco e nunca são gravados na chain.
+4.6 Cobranças
+Criação. Somente entre contas com vínculo ativo. Campos: pagador (usuário vinculado, nunca aberta ao público), valor, modo do valor, descrição curta, redes e tokens aceitos, validade (padrão [7 dias], máximo [30 dias]) e referência interna opcional.
+Modos do valor. (a) Fixo em reais: o valor em token é calculado no momento do pagamento, com QuoteLock. (b) Fixo em token: o equivalente em reais é só informativo. Padrão: [fixo em reais].
+Estados. pendente, paga, expirada, cancelada, divergente (pagamento detectado com dados que não conferem; vai para análise). Sem pagamento parcial e sem estorno automático; o app avisa a irreversibilidade.
+Canais de entrega.
+* QR Code e link https://[domínio]/c/<id público> (identificador não adivinhável, pelo menos 128 bits). O QR contém somente essa URL. É proibido usar QR de pagamento cru (EIP-681), porque permitiria pagar fora do app, sem taxa e sem a regra do vínculo.
+* Compartilhamento do link pelos meios do dispositivo (Web Share API) e caixa de entrada de cobranças no app.
+* Fase 2: notificação por e-mail ou push, apenas com opt-in.
+Pagamento.
+1. O pagador abre o link ou lê o QR e faz login. O sistema confirma que ele é o pagador designado e que o vínculo segue ativo.
+2. A tela mostra: apelido do cobrador definido pelo pagador, valor, descrição, rede e token (entre os aceitos e com saldo), cotação e gás estimado. O pagador paga exatamente o valor cobrado; a taxa é do cobrador.
+3. No modo em reais, cria o QuoteLock; simula; o pagador assina uma transferência direta para a carteira de recebimento do cobrador na rede escolhida.
+4. O app registra chargeId + txHash no momento do envio. O indexador confirma on-chain: token correto, remetente (carteira registrada do pagador), destinatário, valor exato do QuoteLock e [N] confirmações. Só então a cobrança vira paga e a taxa do cobrador é lançada.
+5. Se uma transação foi registrada antes da expiração, mas confirma depois, ela é honrada. Segundo pagamento para a mesma cobrança gera alerta e vai para análise.
+Antifraude da cobrança. Limite de cobranças criadas por dia e por vínculo; valor mínimo de [R$ ___]; confirmação extra na primeira cobrança de um vínculo; botão "denunciar e bloquear"; detecção de padrões (muitas cobranças para vínculos novos, valores repetidos logo abaixo de limites).
+4.7 Histórico, notificações e exportação
+* Histórico unificado de envios, cobranças e faturas, com status, link para o explorador de blocos e valor em reais na cotação do momento.
+* Notificações dentro do app; e-mail e push apenas com opt-in explícito.
+* Exportação dos próprios dados em CSV pelo usuário (apoia a declaração fiscal), sem dados de terceiros além do apelido que o próprio usuário definiu.
+5. Taxas, livro de taxas e faturas
+5.1 Princípios
+* A taxa não é descontada na transferência. Ela é acumulada no livro de taxas do usuário e paga depois, em fatura, por transferência on-chain feita pelo próprio usuário ao tesouro.
+* Envio: a taxa é de quem envia. Cobrança: a taxa é de quem cobra; o pagador paga exatamente o valor cobrado.
+* Valores do livro em USDC (ou USD equivalente), exibidos também em reais. O valor da taxa é fixado no momento da operação e não muda depois.
+* Sem juros, multa ou correção sobre taxas atrasadas: a consequência é apenas bloqueio e rebaixamento de nível. Não implementar nada que se pareça com concessão de crédito (sem rotativo, sem parcelamento com encargos).
+5.2 Parâmetros de taxa (configuráveis em basis points)
+Operação
+	Taxa inicial sugerida
+	Piso por operação
+	Teto por operação
+	Envio simples
+	[0,5 %] (50 bps)
+	[US$ 0,05]
+	[US$ 5]
+	Cobrança (paga por quem cobra)
+	[1,0 %] (100 bps)
+	[US$ 0,05]
+	[US$ 10]
+	Teto absoluto do sistema
+	2 % (200 bps), fixo no código
+	não se aplica
+	não se aplica
+	* Configuração por tipo de operação e por rede, com histórico de versões, vigência futura e trilha de auditoria. Alterações exigem dupla aprovação ([multisig ou aprovação de dois administradores]).
+* A taxa vigente é sempre exibida antes da confirmação; operações em andamento mantêm a taxa vista pelo usuário.
+5.3 Livro de taxas (ledger)
+* Cada lançamento: id, usuário, tipo (envio ou cobrança), referência da operação, base de cálculo, bps aplicados, valor em USDC, cotação em reais usada, data, estado (aberta, em_fatura, paga, cancelada).
+* Lançamentos são imutáveis: correções são novos lançamentos de estorno e reemissão, com motivo e autor.
+* Criação somente quando a operação fica confirmada on-chain; a criação é idempotente por operação.
+* Reconciliação diária: soma do livro = faturas abertas + faturas fechadas não pagas + pagas; qualquer diferença gera alerta.
+5.4 Faturas e travas
+Há três travas independentes sobre a taxa pendente; vale a que ocorrer primeiro:
+1. Valor: teto pendente do usuário = [1 %] do limite mensal do nível (mínimo de [R$ ___]).
+2. Tempo: fechamento de fatura por ciclo do nível, com prazo de pagamento depois do fechamento.
+3. Idade máxima: nenhuma taxa pode ficar pendente além do limite do nível (no máximo 30 dias).
+Nível
+	Fecha a cada
+	Prazo para pagar
+	Idade máxima de uma taxa
+	N0 Início
+	[7 dias]
+	[3 dias]
+	[10 dias]
+	N1 Ativo
+	[15 dias]
+	[5 dias]
+	[20 dias]
+	N2 Confiável
+	[25 dias]
+	[5 dias]
+	[30 dias]
+	N3 Verificado
+	[25 dias]
+	[5 dias]
+	[30 dias]
+	* O dia de fechamento é por usuário, definido a partir do primeiro lançamento, para distribuir a carga. Fuso America/Sao_Paulo, corte às [23:59]; pagamento enviado antes do corte vale se confirmado em até [__ h].
+* Estados da fatura: aberta, fechada, paga, vencida. Não gerar fatura nem notificação quando não houver lançamentos no ciclo.
+* Lembretes no app em [D-5, D-2 e D0]; e-mail e push apenas com opt-in.
+5.5 Quitação
+* O usuário pode pagar a qualquer momento, parcial ou totalmente, escolhendo rede e token aceitos para o tesouro. Abate sempre os lançamentos mais antigos primeiro.
+* O pagamento deve sair de carteira registrada do usuário; pagamentos de origem desconhecida ficam não_identificados até prova de posse por assinatura.
+* O indexador detecta a transferência ao tesouro (token, remetente, valor, confirmações) e baixa os lançamentos. Pagamento a maior fica como crédito para a fatura seguinte; nunca há devolução automática.
+5.6 Consequências do atraso
+Situação
+	Efeito
+	Teto de valor atingido
+	Bloqueia novas operações que geram taxa até quitar o suficiente
+	Fatura vencida
+	Bloqueia envios e criação de cobranças; segue permitido quitar a fatura e pagar cobranças recebidas (não geram taxa para o pagador)
+	[2] faturas vencidas em [6] meses
+	Rebaixa um nível e trava promoções por [90 dias]
+	[3] faturas seguidas pagas em dia
+	Conta como critério de promoção de nível
+	5.7 Interface
+Painel com valor aberto, data de fechamento, vencimento, histórico de faturas, limite pendente usado e botão "quitar" (parcial ou total), com valores em reais e em USDC e explicação do que acontece se não pagar.
+5.8 Fase 2: contrato roteador (opcional)
+Contrato mínimo e sem custódia que divide o valor entre destinatário e tesouro na mesma transação, emite evento com chargeId ou referência, usa permit (EIP-2612) quando o token suportar e aprovação de valor exato quando não. Requisitos: teto de taxa no código, pausa de emergência, sem upgrade ou upgrade com timelock, testes de propriedade e fuzzing e auditoria independente antes da mainnet. Oferecer taxa menor a quem escolher o pagamento na hora (ex.: [0,4 %] contra [0,5 %] no modo acumulado). Só iniciar depois que o volume e o orçamento de auditoria justificarem.
+6. Limites por nível e regra de atenção
+6.1 Princípios
+* Limites controlam o uso do app, não o patrimônio do usuário: como o sistema não tem custódia, nada impede o usuário de enviar direto da própria carteira. A interface e os termos devem dizer isso com clareza.
+* Três eixos: por operação, janela móvel de 24 h e janela móvel de 30 dias. Não há limite semanal; no lugar dele valem regras de velocidade (6.4).
+* Duas famílias com contadores próprios: envio (valor enviado) e cobrança (valor criado e valor recebido).
+* Valores definidos em reais e comparados na cotação do momento. Todos os números abaixo são hipóteses de partida e devem ficar em tabela de configuração editável no painel administrativo, com histórico de alterações.
+* O nível inicial é propositalmente pequeno: criar nova carteira para recomeçar no N0 deve ter retorno baixo para quem tenta abusar.
+6.2 Níveis e valores iniciais
+Nível
+	Como chega
+	Por operação
+	24 h
+	30 dias
+	N0 Início
+	Carteira nova
+	[R$ 300]
+	[R$ 500]
+	[R$ 2.000]
+	N1 Ativo
+	[7+ dias, 3+ operações concluídas, 1+ vínculo ativo, sem denúncias]
+	[R$ 1.000]
+	[R$ 2.500]
+	[R$ 10.000]
+	N2 Confiável
+	[30+ dias, R$ 5 mil+ movimentados, 3+ vínculos, faturas em dia, sem denúncias]
+	[R$ 5.000]
+	[R$ 10.000]
+	[R$ 40.000]
+	N3 Verificado
+	[Verificação adicional: ___]
+	[R$ 20.000]
+	[R$ 30.000]
+	[R$ 150.000]
+	N4 Sob análise
+	[KYC ou KYB completo e análise manual]
+	caso a caso
+	caso a caso
+	caso a caso
+	Para cobrança, usar os mesmos valores como ponto de partida, mais estes controles de volume:
+Nível
+	Cobranças criadas por dia
+	Novos vínculos por dia
+	Limite em vínculo com menos de 48 h
+	N0
+	[3]
+	[2]
+	[50 %] do limite do nível
+	N1
+	[10]
+	[5]
+	[50 %] do limite do nível
+	N2
+	[30]
+	[10]
+	[50 %] do limite do nível
+	N3
+	[100]
+	[30]
+	[50 %] do limite do nível
+	6.3 Como subir e descer de nível
+* Automático (N0 a N2): tempo de conta, histórico limpo, faturas em dia e vínculos reais. Nenhum documento é pedido, para preservar o foco em privacidade.
+* Por solicitação (N3 e N4): o usuário escolhe fazer a verificação adicional e, com isso, troca parte da privacidade por limite maior. O método de verificação ([telefone, prova de vida, CPF, documento]) deve ser definido com o advogado e minimizar a coleta de dados.
+* Promoção: exige taxa pendente zerada e nenhuma denúncia confirmada no período.
+* Rebaixamento ou congelamento: denúncia confirmada, fatura vencida, padrão suspeito ou triagem de endereço positiva. Toda decisão registra motivo, regra disparada e responsável (automático ou analista), e o usuário vê o motivo de forma compreensível e pode contestar.
+6.4 Regra de atenção (gatilhos de risco)
+Gatilho
+	Ação sugerida
+	Volume em 24 h ou 30 dias acima de [___]
+	Limitar, atrasar o envio e pedir verificação adicional
+	Muitas operações pequenas logo abaixo do limite (fracionamento)
+	Alerta e revisão; limitar o nível
+	Muitos vínculos ou cobranças novas em pouco tempo
+	Limitar criação e exigir confirmação extra
+	Denúncias de vínculos diferentes contra o mesmo usuário
+	Congelar cobranças e abrir análise
+	Endereço de destino ou origem sinalizado na triagem
+	Bloquear a operação e abrir análise
+	Endereço bloqueado pelo emissor do token
+	Informar o usuário e não permitir novas operações com o endereço
+	Casos graves têm revisão humana antes de qualquer ação definitiva e são documentados no playbook de risco. Em caso de dever legal de comunicação, seguir o procedimento orientado pelo advogado.
+6.5 Painel administrativo
+Tela interna (com autenticação forte e perfis de acesso) para ajustar níveis, limites e taxas, ver casos em análise, congelar ou liberar usuários e consultar a trilha de auditoria. Toda ação administrativa exige motivo e registra autor.
+7. Segurança e privacidade
+7.1 Requisitos obrigatórios
+* Sem chaves privadas: o sistema nunca recebe, solicita ou armazena chaves privadas ou seed phrases. Qualquer tela que pareça pedi-las é um defeito crítico.
+* Validação no servidor e no cliente: endereço (checksum), rede, contrato do token (lista oficial), decimais, valor mínimo e máximo, estado do vínculo e do nível. O servidor é a fonte de verdade; o cliente nunca decide valor final, taxa ou limite.
+* Simulação e clareza antes de assinar: toda transação é simulada e resumida em linguagem simples. Sem approve ilimitado; no MVP não há approve.
+* Anti address poisoning: contatos só por entrada confirmada ou vínculo; alerta de endereços parecidos; endereço sempre completo na confirmação.
+* Triagem de endereços (sanctions e listas de risco) no cadastro de contato e antes de cada envio; tratar endereços bloqueados pelo emissor do token.
+* Sessão e CSRF/XSS: cookies httpOnly, Secure e SameSite; proteção CSRF; CSP restritiva (sem scripts de terceiros desnecessários); sanitização de todo texto digitado (descrição de cobrança, apelido); cabeçalhos de segurança (HSTS, frame-ancestors, referrer-policy).
+* Rate limiting por conta, IP e carteira; proteção de endpoints de convite, login e cobrança contra enumeração e abuso.
+* Segredos: em gestor de segredos, nunca no repositório; rotação periódica; chaves de API com menor privilégio.
+* Dependências: lockfile, atualizações automatizadas com revisão, análise de supply chain, pnpm audit e SAST no CI; sem pacotes sem manutenção em caminhos críticos de assinatura.
+* Cotação e dados externos não são confiáveis: validar, limitar variações, ter circuit breaker, nunca aceitar valor de cotação vindo do cliente.
+* Dinheiro: nunca usar ponto flutuante; usar inteiros ou decimais exatos; testes de arredondamento.
+* Idempotência e concorrência: chaves de idempotência em operações e lançamentos; transações de banco com travas para evitar dupla contagem de limites e taxas.
+* Reorgs e confirmações: o estado confirmada só após [N] confirmações por rede; tratar reorg revertendo estados derivados com trilha.
+* Tesouraria: multisig (Safe) com hardware wallets; nenhuma chave de tesouro no servidor; endereços de tesouro fixados em configuração revisada.
+* Auditoria e logs: trilha imutável de ações administrativas e de mudanças de limites, taxas e nível; logs estruturados sem dados pessoais nem conteúdo sensível.
+* Resposta a incidentes: plano com contatos, classificação de severidade, modo de manutenção (kill switch) para pausar envios e cobranças, e comunicação aos usuários.
+7.2 Ameaças web3 específicas a cobrir no modelo de ameaças
+Ameaça
+	Mitigação mínima
+	Address poisoning e troca de endereço na área de transferência
+	Contatos cadastrados, alerta de similaridade, confirmação do endereço completo
+	Phishing e domínios falsos
+	Domínio único e documentado, aviso no fluxo, CSP, monitoramento de domínios parecidos
+	QR Code malicioso
+	QR só com URL do domínio oficial; página de pagamento mostra o domínio e o pagador designado
+	Cobrança falsa por engenharia social
+	Vínculo mútuo obrigatório, apelido definido pelo pagador, limites em vínculo novo, denúncia rápida
+	Rede ou token errado
+	Whitelist de pares, checagem de chainId antes de assinar, decimais por token
+	Token falso ou ponteado
+	Endereços oficiais verificados, sem aceitar token fora da lista
+	Manipulação de cotação ou despeg
+	Múltiplas fontes, mediana, limite de divergência, detecção de despeg, circuit breaker
+	Replay e reutilização de assinatura
+	Nonce de uso único, validade curta, EIP-712 com domínio e chainId
+	Reorg e dupla contagem
+	Confirmações por rede, estados derivados reversíveis, idempotência
+	Comprometimento de dependência
+	Lockfile, revisão de atualizações, SAST, SBOM, princípio do menor privilégio
+	Abuso interno
+	Papéis de acesso, dupla aprovação em mudanças críticas, trilha de auditoria
+	Vazamento de vínculos e apelidos
+	Criptografia em repouso com chaves gerenciadas, acesso mínimo, retenção curta
+	7.3 Privacidade (sem prometer anonimato)
+* Coleta mínima: sem CPF ou documento por padrão; e-mail e telefone opcionais, exigidos apenas em níveis que dependam de verificação.
+* Vínculos, apelidos e cobranças ficam fora da chain e criptografados no banco; nada que revele a relação entre usuários é gravado on-chain pelo app.
+* Sem rastreadores ou analytics de terceiros que enviem dados pessoais; métricas agregadas e sem identificadores de carteira quando possível.
+* Política de retenção e exclusão conforme a LGPD ([base legal, prazos e canal do titular: ___]); o usuário pode exportar e solicitar exclusão do que não precisa ser guardado por obrigação legal.
+* Textos do produto, termos e marketing devem dizer que a blockchain é pública e que as transações são rastreáveis por quem analisa a chain.
+* Não implementar nem integrar mixers ou ferramentas de ocultação de transações. [Fase futura, após parecer jurídico: endereços furtivos (ERC-5564) para recebimento.]
+8. Modelo de dados, API e processos
+8.1 Entidades principais (PostgreSQL)
+Entidade
+	Campos principais
+	Observações
+	User
+	id, nível, estado (ativo, congelado), dia de fechamento, criado em
+	Nível e limites vindos da política de limites
+	WalletRegistration
+	id, usuário, endereço, tipo (login, recebimento, pagamento), rede (quando aplicável), prova de posse (assinatura), verificada em
+	Uma carteira de recebimento por (usuário, rede)
+	Contact
+	id, dono, apelido criptografado, endereço, rede, estado, carência até, vínculo (opcional)
+	Par (endereço, rede) único por dono
+	LinkInvite
+	id, convidante, hash do token, validade, usado em
+	Token em claro nunca é guardado
+	Link
+	id, usuário A, usuário B, estado, aceito em, revogado em, assinaturas EIP-712, limite reduzido até
+	Um vínculo por par de usuários
+	Quote
+	id, par, taxa, fontes e valores, criado em
+	Histórico mantido para auditoria
+	QuoteLock
+	id, usuário, cotação, token, rede, valor em token, valor em reais, validade, usado em
+	Calculado e assinado pelo servidor
+	Transfer
+	id, usuário, contato, token, rede, valor, QuoteLock, txHash, estado, chave de idempotência
+	Estados: pendente, confirmada, falhou
+	Charge
+	id, id público, cobrador, pagador, vínculo, modo, valor, redes e tokens aceitos, descrição, validade, estado, txHash e pago em
+	Id público com pelo menos 128 bits
+	FeeEntry
+	id, usuário, tipo, operação, bps, valor em USDC, cotação, estado, fatura
+	Imutável; ver seção 5.3
+	Invoice
+	id, usuário, período, vencimento, total, pago, estado
+	Estados: aberta, fechada, paga, vencida
+	InvoicePayment
+	id, fatura, txHash, rede, token, valor, remetente, estado
+	Identificado ou não identificado
+	LimitPolicy
+	nível, família (envio ou cobrança), por operação, 24 h, 30 dias, versão, vigência
+	Versionada; editável só por admin com motivo
+	FeePolicy
+	tipo, rede, bps, piso, teto, versão, vigência
+	Idem
+	RiskEvent
+	id, usuário, regra, severidade, dados, decisão, decidido por, em
+	Alimenta o painel de análise
+	Report
+	id, denunciante, denunciado, vínculo, motivo, estado
+	Pode disparar congelamento
+	Notification
+	id, usuário, tipo, dados, lida em
+	In-app; canais externos só com opt-in
+	AuditLog
+	id, ator, ação, antes, depois, motivo, criado em
+	Somente inclusão; sem edição ou exclusão
+	SiweNonce
+	nonce, validade, usado em
+	Uso único
+	Regras gerais: chaves primárias UUID; datas em UTC; valores monetários em inteiros na menor unidade do token ou NUMERIC; índices em (usuário, data) para somas de limites; campos pessoais sensíveis criptografados em nível de aplicação; migrações versionadas e reversíveis.
+8.2 Máquinas de estado (transições permitidas)
+* Transfer: pendente → confirmada ou falhou. Reorg pode devolver confirmada para pendente (com trilha).
+* Charge: pendente → paga, expirada, cancelada ou divergente. Divergente → paga ou cancelada por análise.
+* Link: convite_pendente → ativo ou recusado; ativo → revogado ou bloqueado.
+* Invoice: aberta → fechada → paga ou vencida; vencida → paga.
+* Qualquer transição fora da lista é rejeitada e registrada. Cada transição grava evento com ator e motivo.
+8.3 Endpoints (REST, versionados em /v1)
+Rota
+	Função
+	Regra principal
+	POST /auth/nonce, POST /auth/verify, POST /auth/logout
+	Login SIWE
+	Nonce de uso único; sessão por cookie
+	GET /me, GET /limits
+	Perfil, nível e uso dos limites
+	Somente o próprio usuário
+	GET e POST /wallets
+	Listar e registrar carteiras
+	Prova de posse por assinatura
+	GET, POST, PATCH, DELETE /contacts
+	Contatos
+	Validações da seção 4.2; step-up para criar e editar
+	POST /links/invites, GET /links/invites/:token, POST /links/invites/:token/accept
+	Convite e aceite de vínculo
+	Token de uso único; aceite com EIP-712
+	GET /links, POST /links/:id/revoke, POST /links/:id/block
+	Gestão de vínculos
+	Revoga cobranças pendentes
+	GET /quotes/current, POST /quote-locks
+	Cotação atual e trava
+	Servidor calcula o valor
+	POST /transfers/intent, POST /transfers/:id/tx, GET /transfers
+	Envio: intenção, registro do txHash, histórico
+	Idempotência; valida limites e fatura
+	POST /charges, GET /charges, POST /charges/:id/cancel
+	Cobranças criadas e recebidas
+	Só com vínculo ativo
+	GET /charges/public/:publicId, POST /charges/:id/pay-intent, POST /charges/:id/tx
+	Página de pagamento e pagamento
+	Exige login do pagador designado
+	GET /fees/ledger, GET /invoices, POST /invoices/:id/payments
+	Taxas, faturas e quitação
+	Pagamento de carteira registrada
+	POST /reports
+	Denúncia
+	Pode congelar cobranças
+	/admin/* (serviço separado, rede privada ou VPN)
+	Políticas, casos, usuários, auditoria
+	MFA, perfis e dupla aprovação
+	Todas as respostas seguem OpenAPI; erros em formato único com código estável e mensagem em pt-BR; paginação por cursor.
+8.4 Jobs e processos em segundo plano (BullMQ)
+* quote-refresh: a cada [60 s]; grava cotação, valida divergência e despeg e aciona o circuit breaker.
+* indexer:<rede>: lê transferências dos tokens da lista, trata confirmações e reorgs, concilia envios, pagamentos de cobrança e quitações de fatura.
+* charge-expirer: expira cobranças vencidas respeitando transações já registradas.
+* invoice-closer e invoice-reminders: fecham faturas, marcam vencidas e enviam lembretes.
+* tier-evaluator: reavalia níveis (promoção e rebaixamento) diariamente.
+* risk-evaluator: aplica as regras de atenção por evento e em lote.
+* reconciliation: concilia livro de taxas, faturas e pagamentos on-chain todo dia e alerta diferenças.
+* health-monitor: alerta cotação defasada, RPC fora, atraso de fila e de indexação.
+9. Regulatório, fases, regras de execução e lacunas
+9.1 Pontos regulatórios a levar ao advogado
+O time não afirma conformidade. Deve apenas apontar onde o design pode ser afetado e listar perguntas. Temas: regras do Banco Central para prestadores de serviços de ativos virtuais e o tratamento de stablecoins em operações de câmbio; marco legal de ativos virtuais; prevenção à lavagem de dinheiro e dever de comunicação; obrigações acessórias perante a Receita Federal; LGPD; defesa do consumidor (clareza de taxas e termos); enquadramento de uma plataforma que cobra taxa e intermedeia cobranças sem custodiar fundos; operação sem KYC inicial. Verificar a vigência de cada norma antes de decidir.
+Perguntas iniciais: [a plataforma, mesmo sem custódia, se enquadra como prestadora de serviços de ativos virtuais? | KYC mínimo exigido para o modelo de taxas e cobranças? | tratamento da taxa acumulada e dos termos de uso | obrigações de reporte | estrutura societária e tributária da empresa: ___].
+9.2 Fases e entregas
+Fase
+	Objetivo
+	Entregas
+	Pronto quando
+	0. Descoberta e fundações
+	Fixar decisões e reduzir risco
+	ADRs, modelo de ameaças, config de redes e tokens verificada, fluxos e telas, perguntas jurídicas respondidas, plano de testes
+	Arquiteto, Segurança e Risco aprovam; advogado revisa pontos regulatórios
+	1. Núcleo
+	Login, contatos, cotação, envio, histórico, livro de taxas, faturas, limites N0 a N2, painel admin básico
+	App e API em staging com testnets, indexador, observabilidade
+	Suíte de testes passando; envio e fatura ponta a ponta em testnet
+	2. Vínculo e cobrança
+	Vínculo mútuo, cobranças, QR e link, denúncia e bloqueio, regras de atenção
+	Fluxos completos com antifraude e testes E2E
+	Cenários de abuso testados; revisão de Segurança sem críticos abertos
+	3. Endurecimento e beta
+	Pronto para mainnet com risco controlado
+	Auditoria externa e pentest, testes de carga, runbooks, kill switch testado, beta fechado com limites baixos
+	Sem falhas críticas ou altas; plano de incidentes ensaiado; parecer jurídico final
+	4. Evolução
+	Ampliar com segurança
+	Contrato roteador, N3 com verificação adicional, notificações externas, recorrência, rateio, endereços furtivos
+	Itens priorizados pelo Arquiteto com ADR e nova revisão de risco
+	9.3 Regras de execução para a equipe
+1. Antes de qualquer fase, o Arquiteto lista as perguntas em aberto (máximo de [10]) e para até que os responsáveis respondam as críticas.
+2. Cada entrega declara o especialista autor e segue o formato: premissas, decisão, entrega, riscos, perguntas e próximos passos.
+3. Não inventar endereços de contrato, APIs, versões, limites regulatórios ou números: se não souber, dizer e indicar como verificar na fonte oficial.
+4. Se uma instrução for insegura, ambígua ou conflitar com outra parte deste documento, apontar o problema e propor alternativa antes de executar.
+5. Segurança pode vetar qualquer entrega com risco crítico; o veto só cai com correção ou aceite formal de risco do responsável pelo produto.
+6. Código: TypeScript estrito, lint e formatação automáticos, revisão obrigatória por outro papel, testes nos módulos de ledger, limites, cotação e indexação, commits pequenos e rastreáveis, nenhum segredo no repositório.
+7. Idioma: textos para o usuário em português do Brasil; código, nomes e commits em inglês.
+8. Toda decisão relevante vira ADR curto: contexto, opções, decisão, consequências.
+9.4 Lacunas a preencher antes de iniciar
+* ☐ Casos de uso prioritários e frase de posicionamento do produto
+* ☐ Lista final de redes (máximo 5) e tokens por rede, confirmados na documentação oficial
+* ☐ Carteiras suportadas no MVP (2 ou 3)
+* ☐ Fontes de cotação (mínimo 2) e faixas de tolerância, validade da trava e atraso máximo aceitável
+* ☐ Taxas iniciais por tipo de operação, piso e teto, e processo de alteração
+* ☐ Níveis, valores de limite e critérios de promoção, rebaixamento e congelamento
+* ☐ Ciclos de fatura por nível e teto de taxa pendente
+* ☐ Método de verificação do N3 e dados mínimos coletados
+* ☐ Provedor de triagem de endereços
+* ☐ Provedores de RPC e de infraestrutura (nuvem, região, custos estimados)
+* ☐ Endereços e signatários do multisig de tesouraria por rede
+* ☐ Domínio, marca e textos legais (termos de uso, política de privacidade, aviso sobre blockchain pública)
+* ☐ Advogado responsável e respostas às perguntas regulatórias
+* ☐ Orçamento e prazo, equipe e papéis reais (quem faz cada especialista)
+* ☐ Orçamento de auditoria externa e pentest antes da mainnet

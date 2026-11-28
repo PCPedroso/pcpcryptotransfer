@@ -1,0 +1,446 @@
+import {
+  createPublicClient,
+  createWalletClient,
+  custom,
+  encodeFunctionData,
+  getAddress,
+  http,
+} from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { getNetworkConfig, getTokenConfig, type NetworkKey, type TokenSymbol } from '../../shared/networks.ts';
+
+export type InjectedWalletKind = 'metamask' | 'rabby' | 'coinbase' | 'other';
+export type WalletProviderKind = InjectedWalletKind | 'sandbox-a' | 'sandbox-b';
+
+export interface Eip1193Provider {
+  isMetaMask?: boolean;
+  isRabby?: boolean;
+  isCoinbaseWallet?: boolean;
+  isBraveWallet?: boolean;
+  providers?: Eip1193Provider[];
+  request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+}
+
+export interface Eip6963ProviderDetail {
+  info: {
+    uuid: string;
+    name: string;
+    icon: string;
+    rdns: string;
+  };
+  provider: Eip1193Provider;
+}
+
+export interface WalletCatalogItem {
+  id: 'metamask' | 'rabby' | 'coinbase';
+  label: string;
+  downloadUrl: string;
+}
+
+export const OFFICIAL_WALLETS: WalletCatalogItem[] = [
+  {
+    id: 'metamask',
+    label: 'MetaMask',
+    downloadUrl: 'https://metamask.io/download/',
+  },
+  {
+    id: 'rabby',
+    label: 'Rabby Wallet',
+    downloadUrl: 'https://rabby.io/',
+  },
+  {
+    id: 'coinbase',
+    label: 'Coinbase Wallet',
+    downloadUrl: 'https://www.coinbase.com/wallet/downloads',
+  },
+];
+
+export interface ConnectedWalletState {
+  address: `0x${string}`;
+  chainId: number;
+  providerKind: WalletProviderKind;
+  providerLabel: string;
+  isSandbox: boolean;
+  provider?: Eip1193Provider;
+}
+
+const ERC20_ABI = [
+  {
+    name: 'balanceOf',
+    type: 'function',
+    stateMutability: 'view',
+    inputs: [{ name: 'account', type: 'address' }],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    name: 'transfer',
+    type: 'function',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'to', type: 'address' },
+      { name: 'amount', type: 'uint256' },
+    ],
+    outputs: [{ name: '', type: 'bool' }],
+  },
+] as const;
+
+declare global {
+  interface Window {
+    ethereum?: Eip1193Provider;
+  }
+}
+
+// Registro global EIP-6963
+const eip6963Providers = new Map<string, Eip6963ProviderDetail>();
+let eip6963Initialized = false;
+const discoveryListeners = new Set<() => void>();
+
+export function initWalletDiscovery(): void {
+  if (typeof window === 'undefined' || eip6963Initialized) return;
+  eip6963Initialized = true;
+
+  const notify = () => {
+    discoveryListeners.forEach((cb) => cb());
+  };
+
+  window.addEventListener('eip6963:announceProvider', ((event: CustomEvent<Eip6963ProviderDetail>) => {
+    const detail = event.detail;
+    if (detail?.info?.uuid && detail?.provider) {
+      eip6963Providers.set(detail.info.uuid, detail);
+      notify();
+    }
+  }) as EventListener);
+
+  window.addEventListener('ethereum#initialized', notify);
+  window.dispatchEvent(new Event('eip6963:requestProvider'));
+}
+
+export function subscribeWalletDiscovery(callback: () => void): () => void {
+  initWalletDiscovery();
+  discoveryListeners.add(callback);
+  window.dispatchEvent(new Event('eip6963:requestProvider'));
+  return () => {
+    discoveryListeners.delete(callback);
+  };
+}
+
+export function getDetectedInjectedWallets(): Record<'metamask' | 'rabby' | 'coinbase' | 'other', Eip1193Provider | null> {
+  initWalletDiscovery();
+
+  const announced = Array.from(eip6963Providers.values());
+  const legacyList: Eip1193Provider[] = [];
+  if (typeof window !== 'undefined' && window.ethereum) {
+    if (Array.isArray(window.ethereum.providers) && window.ethereum.providers.length > 0) {
+      legacyList.push(...window.ethereum.providers);
+    } else {
+      legacyList.push(window.ethereum);
+    }
+  }
+
+  const findByEip6963 = (rdnsList: string[], nameNeedle: string): Eip1193Provider | null => {
+    const match = announced.find(
+      (d) =>
+        rdnsList.includes(d.info.rdns.toLowerCase()) ||
+        d.info.name.toLowerCase().includes(nameNeedle)
+    );
+    return match?.provider ?? null;
+  };
+
+  const metamask =
+    findByEip6963(['io.metamask', 'io.metamask.flask', 'io.metamask.mmi'], 'metamask') ??
+    legacyList.find((p) => p.isMetaMask && !p.isRabby && !p.isBraveWallet && !p.isCoinbaseWallet) ??
+    null;
+
+  const rabby =
+    findByEip6963(['io.rabby'], 'rabby') ??
+    legacyList.find((p) => Boolean(p.isRabby)) ??
+    null;
+
+  const coinbase =
+    findByEip6963(['com.coinbase.wallet'], 'coinbase') ??
+    legacyList.find((p) => Boolean(p.isCoinbaseWallet)) ??
+    null;
+
+  const other =
+    !metamask && !rabby && !coinbase
+      ? (announced[0]?.provider ?? legacyList[0] ?? null)
+      : null;
+
+  return { metamask, rabby, coinbase, other };
+}
+
+export function isEmbeddedInIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+async function getSandboxAccount(slot: 'a' | 'b') {
+  const label = `lastro-testnet-preview-sandbox-account-${slot}-2026`;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(label));
+  const bytes = new Uint8Array(digest);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return privateKeyToAccount(`0x${hex}`);
+}
+
+export async function getSandboxAddresses(): Promise<{
+  addressA: `0x${string}`;
+  addressB: `0x${string}`;
+}> {
+  const [a, b] = await Promise.all([getSandboxAccount('a'), getSandboxAccount('b')]);
+  return { addressA: a.address, addressB: b.address };
+}
+
+export async function checkSilentLinkedWalletAccount(
+  kind: WalletProviderKind,
+  expectedAddress: string
+): Promise<{
+  available: boolean;
+  addressMatch: boolean;
+  currentAddress: `0x${string}` | null;
+}> {
+  if (kind === 'sandbox-a' || kind === 'sandbox-b') {
+    const acc = await getSandboxAccount(kind === 'sandbox-a' ? 'a' : 'b');
+    return {
+      available: true,
+      addressMatch: acc.address.toLowerCase() === expectedAddress.toLowerCase(),
+      currentAddress: acc.address,
+    };
+  }
+
+  const detected = getDetectedInjectedWallets();
+  const provider =
+    detected[kind] ?? detected.other ?? (typeof window !== 'undefined' ? window.ethereum : undefined);
+  if (!provider) {
+    return { available: false, addressMatch: false, currentAddress: null };
+  }
+
+  try {
+    const accounts = (await provider.request({ method: 'eth_accounts' })) as string[];
+    if (!accounts || accounts.length === 0) {
+      return { available: true, addressMatch: false, currentAddress: null };
+    }
+    const matching = accounts.find((a) => a.toLowerCase() === expectedAddress.toLowerCase());
+    return {
+      available: true,
+      addressMatch: Boolean(matching),
+      currentAddress: getAddress(matching ?? accounts[0]),
+    };
+  } catch {
+    return { available: true, addressMatch: false, currentAddress: null };
+  }
+}
+
+export async function connectWalletProvider(
+  kind: WalletProviderKind,
+  preferredAddress?: string
+): Promise<ConnectedWalletState> {
+  if (kind === 'sandbox-a' || kind === 'sandbox-b') {
+    const acc = await getSandboxAccount(kind === 'sandbox-a' ? 'a' : 'b');
+    return {
+      address: acc.address,
+      chainId: 8453,
+      providerKind: kind,
+      providerLabel: kind === 'sandbox-a' ? 'Sandbox · Maria (N1)' : 'Sandbox · João (N0)',
+      isSandbox: true,
+    };
+  }
+
+  const detected = getDetectedInjectedWallets();
+  const provider =
+    detected[kind] ?? detected.other ?? (typeof window !== 'undefined' ? window.ethereum : undefined);
+
+  if (!provider) {
+    throw new Error(
+      'Carteira não detectada nesta aba. Instale a extensão oficial ou abra a aplicação em uma nova aba.'
+    );
+  }
+
+  let accounts = (await provider.request({ method: 'eth_accounts' }).catch(() => [])) as string[];
+  const hasPreferredAlready =
+    Boolean(preferredAddress) &&
+    Array.isArray(accounts) &&
+    accounts.some((a) => a.toLowerCase() === preferredAddress!.toLowerCase());
+
+  if (!hasPreferredAlready && (!accounts || accounts.length === 0)) {
+    accounts = (await provider.request({ method: 'eth_requestAccounts' })) as string[];
+  }
+
+  if (!accounts || accounts.length === 0) {
+    throw new Error('Nenhuma conta foi autorizada na carteira.');
+  }
+
+  const chosen =
+    preferredAddress
+      ? accounts.find((a) => a.toLowerCase() === preferredAddress.toLowerCase()) ?? accounts[0]
+      : accounts[0];
+  const checksumAddress = getAddress(chosen);
+  const chainHex = (await provider.request({ method: 'eth_chainId' })) as string;
+  const chainId = Number.parseInt(chainHex, 16) || 8453;
+
+  const labelMap: Record<InjectedWalletKind, string> = {
+    metamask: 'MetaMask',
+    rabby: 'Rabby Wallet',
+    coinbase: 'Coinbase Wallet',
+    other: 'Carteira EVM',
+  };
+
+  return {
+    address: checksumAddress,
+    chainId,
+    providerKind: kind,
+    providerLabel: labelMap[kind],
+    isSandbox: false,
+    provider,
+  };
+}
+
+export async function signMessageWithWallet(
+  wallet: ConnectedWalletState,
+  message: string
+): Promise<`0x${string}`> {
+  if (wallet.isSandbox) {
+    const acc = await getSandboxAccount(wallet.providerKind === 'sandbox-a' ? 'a' : 'b');
+    return acc.signMessage({ message });
+  }
+  const provider = wallet.provider ?? window.ethereum;
+  if (!provider) throw new Error('Carteira desconectada.');
+
+  const client = createWalletClient({
+    account: wallet.address,
+    transport: custom(provider),
+  });
+  return client.signMessage({ account: wallet.address, message });
+}
+
+export async function signTypedDataWithWallet<
+  const TTypes extends Record<string, readonly { name: string; type: string }[]>,
+>(
+  wallet: ConnectedWalletState,
+  params: {
+    domain: { name: string; version: string; chainId: number };
+    types: TTypes;
+    primaryType: keyof TTypes & string;
+    message: Record<string, unknown>;
+  }
+): Promise<`0x${string}`> {
+  if (wallet.isSandbox) {
+    const acc = await getSandboxAccount(wallet.providerKind === 'sandbox-a' ? 'a' : 'b');
+    return acc.signTypedData(params as Parameters<typeof acc.signTypedData>[0]);
+  }
+  const provider = wallet.provider ?? window.ethereum;
+  if (!provider) throw new Error('Carteira desconectada.');
+
+  const client = createWalletClient({
+    account: wallet.address,
+    transport: custom(provider),
+  });
+  return client.signTypedData({
+    account: wallet.address,
+    domain: params.domain,
+    types: params.types,
+    primaryType: params.primaryType,
+    message: params.message,
+  } as Parameters<typeof client.signTypedData>[0]);
+}
+
+export async function readTokenBalance(
+  wallet: ConnectedWalletState,
+  networkKey: NetworkKey,
+  tokenSymbol: TokenSymbol
+): Promise<{ balanceSmallest: string; decimals: number; nativeBalanceWei: string }> {
+  const net = getNetworkConfig(networkKey);
+  const tok = getTokenConfig(networkKey, tokenSymbol);
+  if (!net || !tok) {
+    return { balanceSmallest: '0', decimals: 6, nativeBalanceWei: '0' };
+  }
+
+  if (wallet.isSandbox) {
+    const baseUnits = wallet.providerKind === 'sandbox-a' ? 2450n : 980n;
+    const scale = 10n ** BigInt(tok.decimals);
+    return {
+      balanceSmallest: (baseUnits * scale).toString(),
+      decimals: tok.decimals,
+      nativeBalanceWei: '15000000000000000',
+    };
+  }
+
+  try {
+    const client = createPublicClient({
+      transport: http(net.rpcUrls[0], { timeout: 5000 }),
+    });
+    const [bal, nativeBal] = await Promise.all([
+      client.readContract({
+        address: tok.address,
+        abi: ERC20_ABI,
+        functionName: 'balanceOf',
+        args: [wallet.address],
+      }),
+      client.getBalance({ address: wallet.address }),
+    ]);
+    return {
+      balanceSmallest: bal.toString(),
+      decimals: tok.decimals,
+      nativeBalanceWei: nativeBal.toString(),
+    };
+  } catch {
+    return { balanceSmallest: '0', decimals: tok.decimals, nativeBalanceWei: '0' };
+  }
+}
+
+export async function executeDirectErc20Transfer(params: {
+  wallet: ConnectedWalletState;
+  networkKey: NetworkKey;
+  tokenSymbol: TokenSymbol;
+  to: `0x${string}`;
+  amountSmallest: string;
+}): Promise<`0x${string}`> {
+  const net = getNetworkConfig(params.networkKey);
+  const tok = getTokenConfig(params.networkKey, params.tokenSymbol);
+  if (!net || !tok) {
+    throw new Error('Par rede/token não configurado.');
+  }
+
+  if (params.wallet.isSandbox) {
+    const randomHex = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) =>
+      b.toString(16).padStart(2, '0')
+    ).join('');
+    return `0xsandbox_${randomHex}` as `0x${string}`;
+  }
+
+  const provider = params.wallet.provider ?? window.ethereum;
+  if (!provider) {
+    throw new Error('Carteira do navegador não encontrada.');
+  }
+
+  const currentChainHex = (await provider.request({ method: 'eth_chainId' })) as string;
+  const currentChain = Number.parseInt(currentChainHex, 16);
+  if (currentChain !== net.chainId) {
+    await provider.request({
+      method: 'wallet_switchEthereumChain',
+      params: [{ chainId: `0x${net.chainId.toString(16)}` }],
+    });
+  }
+
+  const data = encodeFunctionData({
+    abi: ERC20_ABI,
+    functionName: 'transfer',
+    args: [params.to, BigInt(params.amountSmallest)],
+  });
+
+  const txHash = (await provider.request({
+    method: 'eth_sendTransaction',
+    params: [
+      {
+        from: params.wallet.address,
+        to: tok.address,
+        data,
+      },
+    ],
+  })) as `0x${string}`;
+
+  return txHash;
+}
