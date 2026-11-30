@@ -18,6 +18,21 @@ Toda alteração, novo recurso ou evento da aplicação **deve** estar coberto p
    - `server/`: SIWE, EIP-712, Firebase/Google auth, cotações, travas, limites, risco/anti-poisoning, indexador, conciliação e rotas HTTP.
    - `src/lib/` e `src/components/`: cliente HTTP/tokens em memória, tema, carteira/sandbox e regras de exibição/autorização na UI.
 
+## Regra Obrigatória de Documentação de Alterações Relevantes
+
+Toda alteração que impacte a experiência do usuário, as regras do sistema ou os contratos de integração **deve** ser documentada antes da entrega para manter a precisão da futura **Central de Ajuda**:
+
+1. **Quando atualizar obrigatoriamente:**
+   - Mudanças em fluxos, telas ou botões visíveis ao usuário;
+   - Alterações em limites, níveis (`N0`–`N4`), taxas, prazos ou motivos de bloqueio;
+   - Novos endpoints (`/api/v1/*`), webhooks ou eventos de sistema.
+2. **Onde atualizar:**
+   - Guia da tela ou módulo afetado em `docs/help/*.md` (mantendo frontmatter e as 4 seções padrão);
+   - Registro cronológico em [`CHANGELOG.md`](CHANGELOG.md) referenciando o `id` do guia (`[\`id\`]`).
+3. **Validação automatizada:**
+   - Execute `npm run docs:check` (também verificada automaticamente em `npm test`) para garantir 100% de cobertura das telas, rotas de API, parâmetros críticos e integridade do `CHANGELOG.md`.
+   - Consulte as regras completas e o modelo de guia em [`docs/DOCUMENTATION_GOVERNANCE.md`](docs/DOCUMENTATION_GOVERNANCE.md).
+
 ## Run Locally
 
 **Prerequisites:** Node.js
