@@ -24,16 +24,17 @@ import {
 } from './shared/types.ts';
 import {
   type AuthenticatedRequest,
+  addAdminUser,
   buildSiweMessage,
-  claimAdminPasscode,
   createSiweNonce,
-  getAdminAuthStatus,
+  getAdminAuthorization,
   getDeterministicSandboxAddresses,
+  getEnvAdminEmails,
+  listAdminUsers,
+  removeAdminUser,
   requireAdmin,
   requireAuth,
-  signAdminToken,
   signSessionToken,
-  verifyAdminPasscode,
   verifyAdminRequest,
   verifyLinkAcceptSignature,
   verifySiweLogin,
@@ -61,6 +62,7 @@ import {
 import { ensureSandboxDemoData } from './server/seedDemo.ts';
 
 if (process.env.SKIP_SERVER_BOOTSTRAP !== '1') {
+  dotenv.config({ path: '.env.local' });
   dotenv.config();
 }
 
@@ -142,7 +144,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
   });
 
 app.get('/api/v1/auth/google-session', (req: GoogleAuthRequest, res) => {
-  res.json({ ok: true, googleUser: req.googleUser });
+  const authz = getAdminAuthorization(req.googleUser?.email);
+  res.json({
+    ok: true,
+    googleUser: req.googleUser,
+    isAdmin: authz.isAdmin,
+    adminSource: authz.source,
+  });
 });
 
 app.get('/api/v1/networks', (_req, res) => {
@@ -2338,37 +2346,23 @@ app.get('/api/v1/export/csv', requireAuth, (req: AuthenticatedRequest, res) => {
 // 11. Painel Administrativo (/api/v1/admin/*)
 // ==========================================
 
-app.get('/api/v1/admin/status', (_req, res) => {
-  res.json(getAdminAuthStatus());
+app.get('/api/v1/admin/status', (req: GoogleAuthRequest, res) => {
+  const authz = getAdminAuthorization(req.googleUser?.email);
+  res.json({
+    isAdmin: authz.isAdmin,
+    email: req.googleUser?.email ?? null,
+    source: authz.source,
+    envConfigured: getEnvAdminEmails().length > 0,
+  });
 });
 
-app.post('/api/v1/admin/claim', rateLimit(10), (req, res) => {
-  const parsed = z.object({ passcode: z.string().min(8).max(128) }).safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ code: 'INVALID_PASSCODE', message: 'A senha deve ter no mínimo 8 caracteres.' });
-    return;
-  }
-  const result = claimAdminPasscode(parsed.data.passcode);
-  if (!result.ok) {
-    res.status(409).json({ code: 'CLAIM_FAILED', message: result.error });
-    return;
-  }
-  const token = signAdminToken();
-  res.json({ ok: true, adminToken: token });
-});
-
-app.post('/api/v1/admin/login', rateLimit(15), (req, res) => {
-  const parsed = z.object({ passcode: z.string().min(1) }).safeParse(req.body);
-  if (!parsed.success || !verifyAdminPasscode(parsed.data.passcode)) {
-    res.status(401).json({ code: 'INVALID_CREDENTIALS', message: 'Senha administrativa incorreta.' });
-    return;
-  }
-  const token = signAdminToken();
-  res.json({ ok: true, adminToken: token });
-});
-
-app.get('/api/v1/admin/session', requireAdmin, (_req, res) => {
-  res.json({ active: true });
+app.get('/api/v1/admin/session', requireAdmin, (req: AuthenticatedRequest, res) => {
+  const authz = getAdminAuthorization(req.googleUser?.email);
+  res.json({
+    active: true,
+    email: req.googleUser?.email ?? null,
+    source: authz.source,
+  });
 });
 
 app.get('/api/v1/admin/overview', requireAdmin, (_req, res) => {
@@ -2405,6 +2399,7 @@ app.get('/api/v1/admin/overview', requireAdmin, (_req, res) => {
   res.json({
     killSwitch: isKillSwitchActive(),
     reconciliation: getReconciliationReport(),
+    admins: listAdminUsers(),
     users,
     feePolicies,
     limitPolicies,
@@ -2414,7 +2409,42 @@ app.get('/api/v1/admin/overview', requireAdmin, (_req, res) => {
   });
 });
 
-app.post('/api/v1/admin/kill-switch', requireAdmin, (req, res) => {
+app.post('/api/v1/admin/admins', requireAdmin, (req: AuthenticatedRequest, res) => {
+  const parsed = z
+    .object({
+      email: z.string().email().max(254),
+      note: z.string().max(140).optional(),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ code: 'INVALID_EMAIL', message: 'Informe um e-mail Google válido.' });
+    return;
+  }
+  const result = addAdminUser(parsed.data.email, req.googleUser!.email, parsed.data.note);
+  if (!result.ok) {
+    res.status(409).json({ code: 'ADMIN_ADD_FAILED', message: result.error });
+    return;
+  }
+  res.status(201).json({ ok: true, email: result.email, admins: listAdminUsers() });
+});
+
+app.delete('/api/v1/admin/admins/:email', requireAdmin, (req: AuthenticatedRequest, res) => {
+  let targetEmail = req.params.email || '';
+  try {
+    targetEmail = decodeURIComponent(targetEmail);
+  } catch {
+    res.status(400).json({ code: 'INVALID_EMAIL', message: 'E-mail inválido na URL.' });
+    return;
+  }
+  const result = removeAdminUser(targetEmail, req.googleUser!.email);
+  if (!result.ok) {
+    res.status(400).json({ code: 'ADMIN_REMOVE_FAILED', message: result.error });
+    return;
+  }
+  res.json({ ok: true, admins: listAdminUsers() });
+});
+
+app.post('/api/v1/admin/kill-switch', requireAdmin, (req: AuthenticatedRequest, res) => {
   const parsed = z
     .object({
       active: z.boolean(),
@@ -2425,6 +2455,7 @@ app.post('/api/v1/admin/kill-switch', requireAdmin, (req, res) => {
     res.status(400).json({ code: 'INVALID_INPUT', message: 'Informe o motivo para acionar o kill switch.' });
     return;
   }
+  const actor = req.googleUser?.email || 'admin';
   const prev = isKillSwitchActive();
   const nextVal = parsed.data.active ? 'on' : 'off';
   db.prepare('UPDATE system_settings SET value = ?, updated_at = ? WHERE key = ?').run(
@@ -2432,11 +2463,11 @@ app.post('/api/v1/admin/kill-switch', requireAdmin, (req, res) => {
     new Date().toISOString(),
     'kill_switch'
   );
-  appendAuditLog('admin', 'KILL_SWITCH_TOGGLED', { active: prev }, { active: parsed.data.active }, sanitizeText(parsed.data.reason, 200));
+  appendAuditLog(actor, 'KILL_SWITCH_TOGGLED', { active: prev }, { active: parsed.data.active }, sanitizeText(parsed.data.reason, 200));
   res.json({ ok: true, killSwitch: parsed.data.active });
 });
 
-app.post('/api/v1/admin/policies/fee', requireAdmin, (req, res) => {
+app.post('/api/v1/admin/policies/fee', requireAdmin, (req: AuthenticatedRequest, res) => {
   const parsed = z
     .object({
       opType: z.enum(['send', 'charge']),
@@ -2455,6 +2486,7 @@ app.post('/api/v1/admin/policies/fee', requireAdmin, (req, res) => {
     return;
   }
 
+  const actor = req.googleUser?.email || 'admin';
   const latest = db
     .prepare('SELECT * FROM fee_policies WHERE op_type = ? AND network = ? ORDER BY version DESC LIMIT 1')
     .get(parsed.data.opType, parsed.data.network) as { version: number; bps: number } | undefined;
@@ -2463,7 +2495,7 @@ app.post('/api/v1/admin/policies/fee', requireAdmin, (req, res) => {
   const now = new Date().toISOString();
   db.prepare(`
     INSERT INTO fee_policies (id, op_type, network, bps, floor_usd_micros, cap_usd_micros, version, effective_from, updated_by, reason)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'admin', ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     crypto.randomUUID(),
     parsed.data.opType,
@@ -2473,11 +2505,12 @@ app.post('/api/v1/admin/policies/fee', requireAdmin, (req, res) => {
     parsed.data.capUsdMicros,
     nextVer,
     now,
+    actor,
     sanitizeText(parsed.data.reason, 200)
   );
 
   appendAuditLog(
-    'admin',
+    actor,
     'FEE_POLICY_UPDATED',
     latest ?? null,
     { opType: parsed.data.opType, bps: parsed.data.bps, version: nextVer },
@@ -2487,7 +2520,7 @@ app.post('/api/v1/admin/policies/fee', requireAdmin, (req, res) => {
   res.status(201).json({ ok: true, version: nextVer });
 });
 
-app.post('/api/v1/admin/policies/limit', requireAdmin, (req, res) => {
+app.post('/api/v1/admin/policies/limit', requireAdmin, (req: AuthenticatedRequest, res) => {
   const parsed = z
     .object({
       tier: z.enum(['N0', 'N1', 'N2', 'N3', 'N4']),
@@ -2503,6 +2536,7 @@ app.post('/api/v1/admin/policies/limit', requireAdmin, (req, res) => {
     return;
   }
 
+  const actor = req.googleUser?.email || 'admin';
   const latest = db
     .prepare('SELECT * FROM limit_policies WHERE tier = ? AND family = ? ORDER BY version DESC LIMIT 1')
     .get(parsed.data.tier, parsed.data.family) as { version: number } | undefined;
@@ -2511,7 +2545,7 @@ app.post('/api/v1/admin/policies/limit', requireAdmin, (req, res) => {
 
   db.prepare(`
     INSERT INTO limit_policies (id, tier, family, per_op_brl_cents, h24_brl_cents, d30_brl_cents, version, effective_from, updated_by, reason)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'admin', ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     crypto.randomUUID(),
     parsed.data.tier,
@@ -2521,14 +2555,15 @@ app.post('/api/v1/admin/policies/limit', requireAdmin, (req, res) => {
     parsed.data.d30BrlCents,
     nextVer,
     now,
+    actor,
     sanitizeText(parsed.data.reason, 200)
   );
 
-  appendAuditLog('admin', 'LIMIT_POLICY_UPDATED', latest ?? null, parsed.data, sanitizeText(parsed.data.reason, 200));
+  appendAuditLog(actor, 'LIMIT_POLICY_UPDATED', latest ?? null, parsed.data, sanitizeText(parsed.data.reason, 200));
   res.status(201).json({ ok: true, version: nextVer });
 });
 
-app.post('/api/v1/admin/users/:id/freeze', requireAdmin, (req, res) => {
+app.post('/api/v1/admin/users/:id/freeze', requireAdmin, (req: AuthenticatedRequest, res) => {
   const parsed = z
     .object({
       freeze: z.boolean(),
@@ -2540,6 +2575,7 @@ app.post('/api/v1/admin/users/:id/freeze', requireAdmin, (req, res) => {
     return;
   }
 
+  const actor = req.googleUser?.email || 'admin';
   const user = db.prepare('SELECT id, status FROM users WHERE id = ?').get(req.params.id) as
     | { id: string; status: string }
     | undefined;
@@ -2555,11 +2591,11 @@ app.post('/api/v1/admin/users/:id/freeze', requireAdmin, (req, res) => {
     parsed.data.freeze ? cleanReason : null,
     user.id
   );
-  appendAuditLog('admin', parsed.data.freeze ? 'USER_FROZEN' : 'USER_UNFROZEN', user, { status: nextStatus }, cleanReason);
+  appendAuditLog(actor, parsed.data.freeze ? 'USER_FROZEN' : 'USER_UNFROZEN', user, { status: nextStatus }, cleanReason);
   res.json({ ok: true, status: nextStatus });
 });
 
-app.post('/api/v1/admin/risk-events/:id/decide', requireAdmin, (req, res) => {
+app.post('/api/v1/admin/risk-events/:id/decide', requireAdmin, (req: AuthenticatedRequest, res) => {
   const parsed = z
     .object({
       decision: z.enum(['liberado', 'confirmado_risco']),
@@ -2570,17 +2606,19 @@ app.post('/api/v1/admin/risk-events/:id/decide', requireAdmin, (req, res) => {
     res.status(400).json({ code: 'INVALID_INPUT', message: 'Decisão e motivo obrigatórios.' });
     return;
   }
+  const actor = req.googleUser?.email || 'admin';
   const now = new Date().toISOString();
-  db.prepare(`UPDATE risk_events SET decision = ?, decided_by = 'admin', decided_at = ? WHERE id = ?`).run(
+  db.prepare(`UPDATE risk_events SET decision = ?, decided_by = ?, decided_at = ? WHERE id = ?`).run(
     parsed.data.decision,
+    actor,
     now,
     req.params.id
   );
-  appendAuditLog('admin', 'RISK_EVENT_DECIDED', { id: req.params.id }, parsed.data, sanitizeText(parsed.data.reason, 200));
+  appendAuditLog(actor, 'RISK_EVENT_DECIDED', { id: req.params.id }, parsed.data, sanitizeText(parsed.data.reason, 200));
   res.json({ ok: true });
 });
 
-app.post('/api/v1/admin/reports/:id/decide', requireAdmin, (req, res) => {
+app.post('/api/v1/admin/reports/:id/decide', requireAdmin, (req: AuthenticatedRequest, res) => {
   const parsed = z
     .object({
       status: z.enum(['descartado', 'confirmado']),
@@ -2591,8 +2629,9 @@ app.post('/api/v1/admin/reports/:id/decide', requireAdmin, (req, res) => {
     res.status(400).json({ code: 'INVALID_INPUT', message: 'Status e motivo obrigatórios.' });
     return;
   }
+  const actor = req.googleUser?.email || 'admin';
   db.prepare('UPDATE reports SET status = ? WHERE id = ?').run(parsed.data.status, req.params.id);
-  appendAuditLog('admin', 'REPORT_DECIDED', { id: req.params.id }, parsed.data, sanitizeText(parsed.data.reason, 200));
+  appendAuditLog(actor, 'REPORT_DECIDED', { id: req.params.id }, parsed.data, sanitizeText(parsed.data.reason, 200));
   res.json({ ok: true });
 });
 

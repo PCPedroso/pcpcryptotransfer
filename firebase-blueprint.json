@@ -120,7 +120,7 @@
         },
         "network": {
           "type": "string",
-          "enum": ["base", "base-sepolia", "polygon", "arbitrum", "optimism", "bsc"]
+          "enum": ["base", "polygon", "arbitrum", "optimism", "bsc", "base-sepolia", "polygon-amoy", "arbitrum-sepolia", "optimism-sepolia"]
         },
         "status": {
           "type": "string",
@@ -216,7 +216,7 @@
         },
         "network": {
           "type": "string",
-          "enum": ["base", "base-sepolia", "polygon", "arbitrum", "optimism", "bsc"]
+          "enum": ["base", "polygon", "arbitrum", "optimism", "bsc", "base-sepolia", "polygon-amoy", "arbitrum-sepolia", "optimism-sepolia"]
         },
         "amountSmallest": {
           "type": "string",

@@ -5,19 +5,21 @@ import { before, describe, it } from 'node:test';
 import type { Request, Response } from 'express';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
+  INITIAL_ADMIN_EMAILS,
   LASTRO_EIP712_DOMAIN,
   LINK_ACCEPT_TYPES,
   STEP_UP_TYPES,
+  addAdminUser,
   buildSiweMessage,
-  claimAdminPasscode,
   createSiweNonce,
-  getAdminAuthStatus,
+  getAdminAuthorization,
   getDeterministicSandboxAddresses,
+  getEnvAdminEmails,
+  listAdminUsers,
+  removeAdminUser,
   requireAdmin,
   requireAuth,
-  signAdminToken,
   signSessionToken,
-  verifyAdminPasscode,
   verifyAdminRequest,
   verifyLinkAcceptSignature,
   verifySessionToken,
@@ -269,33 +271,89 @@ describe('server/auth & firebaseAdmin — SIWE, EIP-712, sessões, Google e Admi
     );
   });
 
-  it('gerencia reivindicação, login e validação de token administrativo (incluindo endereços sandbox)', () => {
-    assert.equal(getAdminAuthStatus().configured, false);
+  it('autoriza admins via contas Google iniciais, ADMIN_EMAILS (.env/.env.local) e cadastro auditável', () => {
+    delete process.env.ADMIN_EMAILS;
 
-    // Senha curta é recusada
-    const shortRes = claimAdminPasscode('1234567');
-    assert.equal(shortRes.ok, false);
+    // 1. As duas contas Google iniciais vêm cadastradas na inicialização do banco
+    for (const initialEmail of INITIAL_ADMIN_EMAILS) {
+      const authz = getAdminAuthorization(`  ${initialEmail.toUpperCase()}  `);
+      assert.equal(authz.isAdmin, true);
+      assert.equal(authz.source, 'database');
+      assert.equal(authz.email, initialEmail);
+    }
 
-    // Primeira reivindicação válida funciona; segunda é recusada
-    const claimOk = claimAdminPasscode('AdminSeguro2026!');
-    assert.equal(claimOk.ok, true);
-    assert.equal(getAdminAuthStatus().source, 'claimed');
-    assert.equal(claimAdminPasscode('OutraSenha2026!').ok, false);
+    assert.equal(getAdminAuthorization('comum@gmail.com').isAdmin, false);
+    assert.equal(getAdminAuthorization(null).isAdmin, false);
 
-    assert.equal(verifyAdminPasscode('AdminSeguro2026!'), true);
-    assert.equal(verifyAdminPasscode('SenhaErrada'), false);
+    // 2. ADMIN_EMAILS tem precedência ('env') e bloqueia remoção via painel
+    process.env.ADMIN_EMAILS = 'ops-env@gmail.com; Sec.Team@Empresa.com';
+    assert.deepEqual(getEnvAdminEmails(), ['ops-env@gmail.com', 'sec.team@empresa.com']);
+    const envAuthz = getAdminAuthorization('OPS-ENV@GMAIL.COM');
+    assert.equal(envAuthz.isAdmin, true);
+    assert.equal(envAuthz.source, 'env');
 
-    const adminToken = signAdminToken();
-    assert.equal(verifyAdminRequest({ headers: { 'x-admin-token': adminToken } } as unknown as Request).ok, true);
-    assert.equal(verifyAdminRequest({ headers: {} } as unknown as Request).ok, false);
+    const envRemoveBlocked = removeAdminUser('ops-env@gmail.com', 'pclpedroso@gmail.com');
+    assert.equal(envRemoveBlocked.ok, false);
 
-    const res401 = makeMockRes();
+    // 3. Cadastro e remoção de novos admins no banco com trilha de auditoria e proteção contra auto-remoção
+    assert.equal(addAdminUser('email-invalido', 'pclpedroso@gmail.com').ok, false);
+    const added = addAdminUser('Novo.Admin@gmail.com', 'pclpedroso@gmail.com', 'Compliance');
+    assert.equal(added.ok, true);
+    assert.equal(getAdminAuthorization('novo.admin@gmail.com').source, 'database');
+    assert.equal(addAdminUser('novo.admin@gmail.com', 'pclpedroso@gmail.com').ok, false);
+
+    assert.ok(listAdminUsers().some((a) => a.email === 'novo.admin@gmail.com' && a.removable));
+    assert.equal(removeAdminUser('pclpedroso@gmail.com', 'pclpedroso@gmail.com').ok, false);
+    assert.equal(removeAdminUser('novo.admin@gmail.com', 'pclpedroso@gmail.com').ok, true);
+    assert.equal(getAdminAuthorization('novo.admin@gmail.com').isAdmin, false);
+
+    // 4. verifyAdminRequest e requireAdmin aplicam 401/403 corretamente
+    const checkNoGoogle = verifyAdminRequest({ headers: {} } as unknown as AuthenticatedRequest);
+    assert.equal(checkNoGoogle.ok, false);
+    if (!checkNoGoogle.ok) assert.equal(checkNoGoogle.status, 401);
+
+    const checkForbidden = verifyAdminRequest({
+      headers: {},
+      googleUser: { uid: 'u1', email: 'comum@gmail.com', name: 'Comum', picture: '' },
+    } as unknown as AuthenticatedRequest);
+    assert.equal(checkForbidden.ok, false);
+    if (!checkForbidden.ok) assert.equal(checkForbidden.status, 403);
+
+    const checkAllowed = verifyAdminRequest({
+      headers: {},
+      googleUser: { uid: 'u2', email: 'pcpcryptotransfer@gmail.com', name: 'Admin', picture: '' },
+    } as unknown as AuthenticatedRequest);
+    assert.equal(checkAllowed.ok, true);
+
+    const res403 = makeMockRes();
     let adminPassed = false;
-    requireAdmin({ headers: {} } as unknown as Request, res401 as unknown as Response, () => {
-      adminPassed = true;
-    });
+    requireAdmin(
+      {
+        headers: {},
+        googleUser: { uid: 'u1', email: 'comum@gmail.com', name: 'Comum', picture: '' },
+      } as unknown as AuthenticatedRequest,
+      res403 as unknown as Response,
+      () => {
+        adminPassed = true;
+      }
+    );
     assert.equal(adminPassed, false);
-    assert.equal(res401.statusCode, 401);
+    assert.equal(res403.statusCode, 403);
+
+    let adminOkPassed = false;
+    requireAdmin(
+      {
+        headers: {},
+        googleUser: { uid: 'u3', email: 'pclpedroso@gmail.com', name: 'Pedroso', picture: '' },
+      } as unknown as AuthenticatedRequest,
+      makeMockRes() as unknown as Response,
+      () => {
+        adminOkPassed = true;
+      }
+    );
+    assert.equal(adminOkPassed, true);
+
+    delete process.env.ADMIN_EMAILS;
 
     const [addrA, addrB] = getDeterministicSandboxAddresses();
     assert.match(addrA, /^0x[0-9a-f]{40}$/);

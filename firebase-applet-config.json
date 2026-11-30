@@ -1,12 +1,12 @@
 {
-  "projectId": "profound-evening-rk4jk",
-  "appId": "1:843988840251:web:2a8c78a1ebf627ea56511e",
-  "apiKey": "AIzaSyD5yk_v0OJ6zr1fGPbPzJMABITo_acua_M",
-  "authDomain": "profound-evening-rk4jk.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-pcpcryptotransfe-4cd0d781-ec32-4417-aa9a-e29aec505423",
-  "storageBucket": "profound-evening-rk4jk.firebasestorage.app",
-  "messagingSenderId": "843988840251",
+  "projectId": "gen-lang-client-0236905494",
+  "appId": "1:578846724577:web:14ffb7d4ed8e6c1b6702a0",
+  "apiKey": "AIzaSyAzYd8YH4fU962vIjmpIRHcUFAmb0BJmbM",
+  "authDomain": "gen-lang-client-0236905494.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-lastro-038aaec3-42c8-415a-b209-ad41bc32d563",
+  "storageBucket": "gen-lang-client-0236905494.firebasestorage.app",
+  "messagingSenderId": "578846724577",
   "measurementId": "",
-  "oAuthClientId": "843988840251-3kfd5iu1d41028kemnv3udu4s9fcnupu.apps.googleusercontent.com",
+  "oAuthClientId": "578846724577-rb7gdsgsojlg3ifgpm6u181sfag3tdak.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

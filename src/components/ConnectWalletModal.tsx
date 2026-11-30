@@ -97,7 +97,6 @@ export function ConnectWalletModal({
         const { addressA, addressB } = await getSandboxAddresses();
         await apiRequest('/auth/sandbox-init', {
           method: 'POST',
-          useAdminToken: true,
           body: { addressA, addressB },
         });
       }
@@ -116,7 +115,6 @@ export function ConnectWalletModal({
       const signature = await signMessageWithWallet(wallet, challenge.message);
       const verified = await apiRequest<{ token: string; user: UserProfile }>('/auth/verify', {
         method: 'POST',
-        useAdminToken: isSandboxKind,
         body: {
           address: wallet.address,
           message: challenge.message,
@@ -179,7 +177,7 @@ export function ConnectWalletModal({
             </div>
             {linkedBlockedByAdmin && (
               <p className="text-xs text-[var(--app-text-muted)]">
-                O Modo Sandbox está restrito a contas administrativas no momento. Autentique na aba Administração para reconectar esta conta de teste ou desvincule para usar uma carteira real.
+                O Modo Sandbox está restrito a contas Google administrativas. Desvincule esta conta de teste para conectar uma carteira Web3 real.
               </p>
             )}
             <div className="flex flex-wrap items-center gap-2">

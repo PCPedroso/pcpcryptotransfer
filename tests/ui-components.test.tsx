@@ -126,14 +126,30 @@ describe('src/components — renderização segura e regras de autorização na 
         onAuthenticated: () => {},
       })
     );
-    assert.match(html, /restrito a contas administrativas/i);
+    assert.match(html, /restrito a contas Google administrativas/i);
     assert.doesNotMatch(html, /Reconectar carteira vinculada/);
     assert.match(html, /Desvincular/);
   });
 
   it('AdminPage, OverviewPage, LimitsPage e SettingsPage renderizam estados iniciais sem falhas', () => {
-    const adminHtml = renderToStaticMarkup(createElement(AdminPage));
-    assert.match(adminHtml, /Configuração Inicial de Administrador|Entrar no Painel Administrativo/);
+    const restrictedAdminHtml = renderToStaticMarkup(
+      createElement(AdminPage, {
+        isAdmin: false,
+        adminEmail: 'usuario@gmail.com',
+        adminSource: null,
+      })
+    );
+    assert.match(restrictedAdminHtml, /Acesso administrativo restrito/);
+    assert.match(restrictedAdminHtml, /usuario@gmail\.com/);
+
+    const authorizedAdminHtml = renderToStaticMarkup(
+      createElement(AdminPage, {
+        isAdmin: true,
+        adminEmail: 'pcpcryptotransfer@gmail.com',
+        adminSource: 'database',
+      })
+    );
+    assert.match(authorizedAdminHtml, /Carregando console administrativo/);
 
     const overviewHtml = renderToStaticMarkup(
       createElement(OverviewPage, {

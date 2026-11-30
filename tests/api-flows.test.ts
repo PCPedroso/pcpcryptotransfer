@@ -23,16 +23,16 @@ async function apiJson<T = Record<string, unknown>>(
     method?: string;
     body?: unknown;
     token?: string;
-    adminToken?: string;
     googleUid?: string;
+    googleEmail?: string;
   } = {}
 ): Promise<{ status: number; data: T; raw: string }> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'x-test-google-uid': opts.googleUid ?? 'google-user-1',
+    'x-test-google-email': opts.googleEmail ?? 'teste@pcpcryptotransfer.app',
   };
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
-  if (opts.adminToken) headers['X-Admin-Token'] = opts.adminToken;
 
   const res = await fetch(`${baseUrl}${path}`, {
     method: opts.method ?? 'GET',
@@ -54,8 +54,8 @@ async function siweLogin(
   account: ReturnType<typeof privateKeyToAccount>,
   opts: {
     googleUid?: string;
+    googleEmail?: string;
     isSandbox?: boolean;
-    adminToken?: string;
     displayLabel?: string;
     providerKind?: string;
     providerLabel?: string;
@@ -65,6 +65,7 @@ async function siweLogin(
   const nonceRes = await apiJson<{ nonce: string; message: string }>(baseUrl, '/api/v1/auth/nonce', {
     method: 'POST',
     googleUid: opts.googleUid,
+    googleEmail: opts.googleEmail,
     body: { address: account.address, chainId: opts.chainId ?? 8453 },
   });
   assert.equal(nonceRes.status, 200);
@@ -75,7 +76,7 @@ async function siweLogin(
     {
       method: 'POST',
       googleUid: opts.googleUid,
-      adminToken: opts.adminToken,
+      googleEmail: opts.googleEmail,
       body: {
         address: account.address,
         message: nonceRes.data.message,
@@ -116,13 +117,17 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
       disableRateLimit: true,
       googleAuthMiddleware: (req: Request, res: Response, next: NextFunction) => {
         const uid = req.headers['x-test-google-uid'];
+        const emailHeader = req.headers['x-test-google-email'];
         if (uid === 'none') {
           res.status(401).json({ code: 'GOOGLE_AUTH_REQUIRED', message: 'Google login required' });
           return;
         }
         (req as GoogleAuthRequest).googleUser = {
           uid: typeof uid === 'string' && uid ? uid : 'google-user-1',
-          email: 'teste@pcpcryptotransfer.app',
+          email:
+            typeof emailHeader === 'string' && emailHeader
+              ? emailHeader
+              : 'teste@pcpcryptotransfer.app',
           name: 'Usuário Teste',
           picture: '',
         };
@@ -157,36 +162,45 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
     assert.equal(noSiwe.status, 401);
   });
 
-  it('restringe Sandbox Testnet exclusivamente a administradores autenticados', async () => {
+  it('restringe Sandbox Testnet exclusivamente a contas Google administrativas autorizadas', async () => {
     const [addrA, addrB] = getDeterministicSandboxAddresses();
 
-    // 1. Sem admin token: sandbox-init deve retornar 401
-    const initDenied = await apiJson(baseUrl, '/api/v1/auth/sandbox-init', {
+    // 1. Conta Google comum: sandbox-init deve retornar 403 ADMIN_FORBIDDEN
+    const initDenied = await apiJson<{ code: string }>(baseUrl, '/api/v1/auth/sandbox-init', {
       method: 'POST',
+      googleEmail: 'comum@gmail.com',
       body: { addressA: addrA, addressB: addrB },
     });
-    assert.equal(initDenied.status, 401);
+    assert.equal(initDenied.status, 403);
+    assert.equal(initDenied.data.code, 'ADMIN_FORBIDDEN');
 
-    // 2. Sem admin token: SIWE verify com endereço sandbox ou isSandbox=true deve retornar 403 ADMIN_ONLY_SANDBOX
+    // 2. Conta Google comum: SIWE verify com endereço sandbox ou isSandbox=true deve retornar 403 ADMIN_ONLY_SANDBOX
     const verifyDenied = await siweLogin(baseUrl, sandboxAccountA, {
-      googleUid: 'google-admin-1',
+      googleUid: 'google-user-common',
+      googleEmail: 'comum@gmail.com',
       isSandbox: true,
       displayLabel: 'Maria Silva (Conta A)',
     });
     assert.equal(verifyDenied.status, 403);
     assert.equal((verifyDenied.data as unknown as { code: string }).code, 'ADMIN_ONLY_SANDBOX');
 
-    // 3. Faz claim administrativo e autentica Sandbox com sucesso
-    const claimRes = await apiJson<{ adminToken: string }>(baseUrl, '/api/v1/admin/claim', {
-      method: 'POST',
-      body: { passcode: 'AdminTestPass2026!' },
-    });
-    assert.equal(claimRes.status, 200);
-    const adminToken = claimRes.data.adminToken;
+    // 3. Conta Google inicial autorizada (pcpcryptotransfer@gmail.com) autentica Sandbox com sucesso
+    const googleSession = await apiJson<{ isAdmin: boolean; adminSource: string | null }>(
+      baseUrl,
+      '/api/v1/auth/google-session',
+      {
+        googleUid: 'google-admin-1',
+        googleEmail: 'pcpcryptotransfer@gmail.com',
+      }
+    );
+    assert.equal(googleSession.status, 200);
+    assert.equal(googleSession.data.isAdmin, true);
+    assert.equal(googleSession.data.adminSource, 'database');
 
     const initAllowed = await apiJson<{ ok: boolean; userAId: string }>(baseUrl, '/api/v1/auth/sandbox-init', {
       method: 'POST',
-      adminToken,
+      googleUid: 'google-admin-1',
+      googleEmail: 'pcpcryptotransfer@gmail.com',
       body: { addressA: addrA, addressB: addrB },
     });
     assert.equal(initAllowed.status, 200);
@@ -194,7 +208,7 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
 
     const verifyAllowed = await siweLogin(baseUrl, sandboxAccountA, {
       googleUid: 'google-admin-1',
-      adminToken,
+      googleEmail: 'pcpcryptotransfer@gmail.com',
       isSandbox: true,
       displayLabel: 'Maria Silva (Conta A)',
     });
@@ -499,17 +513,16 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
       'bloqueado'
     );
 
-    // 8. Eventos administrativos: login, kill switch e limite rígido de taxa
-    const adminLogin = await apiJson<{ adminToken: string }>(baseUrl, '/api/v1/admin/login', {
-      method: 'POST',
-      body: { passcode: 'AdminTestPass2026!' },
+    // 8. Eventos administrativos via conta Google autorizada: kill switch, taxas, admins e auditoria
+    const forbiddenOverview = await apiJson<{ code: string }>(baseUrl, '/api/v1/admin/overview', {
+      googleEmail: 'usuario.comum@gmail.com',
     });
-    assert.equal(adminLogin.status, 200);
-    const adminToken = adminLogin.data.adminToken;
+    assert.equal(forbiddenOverview.status, 403);
+    assert.equal(forbiddenOverview.data.code, 'ADMIN_FORBIDDEN');
 
     const killRes = await apiJson<{ killSwitch: boolean }>(baseUrl, '/api/v1/admin/kill-switch', {
       method: 'POST',
-      adminToken,
+      googleEmail: 'pclpedroso@gmail.com',
       body: { active: true, reason: 'Teste de manutenção programada' },
     });
     assert.equal(killRes.status, 200);
@@ -540,7 +553,7 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
     // Política de taxa acima de 200 bps deve ser rejeitada
     const badFee = await apiJson<{ code: string }>(baseUrl, '/api/v1/admin/policies/fee', {
       method: 'POST',
-      adminToken,
+      googleEmail: 'pclpedroso@gmail.com',
       body: {
         opType: 'send',
         network: '*',
@@ -553,31 +566,78 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
     assert.equal(badFee.status, 400);
     assert.equal(badFee.data.code, 'INVALID_FEE_POLICY');
 
-    const overview = await apiJson<{ auditLogs: Array<{ action: string }> }>(
+    // Cadastro e remoção de nova conta Google admin pelo painel
+    const addAdm = await apiJson<{ ok: boolean; email: string }>(baseUrl, '/api/v1/admin/admins', {
+      method: 'POST',
+      googleEmail: 'pclpedroso@gmail.com',
+      body: { email: 'auditor.extra@gmail.com', note: 'Auditor externo' },
+    });
+    assert.equal(addAdm.status, 201);
+
+    const newAdmSession = await apiJson<{ active: boolean; email: string }>(baseUrl, '/api/v1/admin/session', {
+      googleEmail: 'auditor.extra@gmail.com',
+    });
+    assert.equal(newAdmSession.status, 200);
+    assert.equal(newAdmSession.data.active, true);
+
+    const delAdm = await apiJson<{ ok: boolean }>(
+      baseUrl,
+      `/api/v1/admin/admins/${encodeURIComponent('auditor.extra@gmail.com')}`,
+      {
+        method: 'DELETE',
+        googleEmail: 'pclpedroso@gmail.com',
+      }
+    );
+    assert.equal(delAdm.status, 200);
+
+    const overview = await apiJson<{ auditLogs: Array<{ action: string; actor: string }> }>(
       baseUrl,
       '/api/v1/admin/overview',
-      { adminToken }
+      { googleEmail: 'pclpedroso@gmail.com' }
     );
     assert.equal(overview.status, 200);
-    assert.ok(overview.data.auditLogs.some((l) => l.action === 'KILL_SWITCH_TOGGLED'));
+    assert.ok(
+      overview.data.auditLogs.some(
+        (l) => l.action === 'KILL_SWITCH_TOGGLED' && l.actor === 'pclpedroso@gmail.com'
+      )
+    );
+    assert.ok(overview.data.auditLogs.some((l) => l.action === 'ADMIN_USER_ADDED'));
+    assert.ok(overview.data.auditLogs.some((l) => l.action === 'ADMIN_USER_REMOVED'));
   });
 
-  it('valida /api/v1/admin/session e restauração /api/v1/me (exigindo admin para conta sandbox)', async () => {
-    const adminLogin = await apiJson<{ adminToken: string }>(baseUrl, '/api/v1/admin/login', {
-      method: 'POST',
-      body: { passcode: 'AdminTestPass2026!' },
+  it('valida /api/v1/admin/status, /api/v1/admin/session e /api/v1/me (exigindo conta admin para Sandbox)', async () => {
+    const statusCommon = await apiJson<{ isAdmin: boolean }>(baseUrl, '/api/v1/admin/status', {
+      googleEmail: 'comum@gmail.com',
     });
-    assert.equal(adminLogin.status, 200);
-    const adminToken = adminLogin.data.adminToken;
+    assert.equal(statusCommon.status, 200);
+    assert.equal(statusCommon.data.isAdmin, false);
 
-    const noAdminSession = await apiJson<{ code: string }>(baseUrl, '/api/v1/admin/session');
-    assert.equal(noAdminSession.status, 401);
-
-    const okAdminSession = await apiJson<{ active: boolean }>(baseUrl, '/api/v1/admin/session', {
-      adminToken,
+    const forbiddenAdminSession = await apiJson<{ code: string }>(baseUrl, '/api/v1/admin/session', {
+      googleEmail: 'comum@gmail.com',
     });
+    assert.equal(forbiddenAdminSession.status, 403);
+    assert.equal(forbiddenAdminSession.data.code, 'ADMIN_FORBIDDEN');
+
+    const okAdminSession = await apiJson<{ active: boolean; email: string; source: string }>(
+      baseUrl,
+      '/api/v1/admin/session',
+      { googleEmail: 'pcpcryptotransfer@gmail.com' }
+    );
     assert.equal(okAdminSession.status, 200);
     assert.equal(okAdminSession.data.active, true);
+    assert.equal(okAdminSession.data.email, 'pcpcryptotransfer@gmail.com');
+    assert.equal(okAdminSession.data.source, 'database');
+
+    // ADMIN_EMAILS (.env / .env.local) também concede acesso com source = 'env'
+    process.env.ADMIN_EMAILS = 'env.admin@gmail.com';
+    const envAdminSession = await apiJson<{ active: boolean; source: string }>(
+      baseUrl,
+      '/api/v1/admin/session',
+      { googleEmail: 'env.admin@gmail.com' }
+    );
+    assert.equal(envAdminSession.status, 200);
+    assert.equal(envAdminSession.data.source, 'env');
+    delete process.env.ADMIN_EMAILS;
 
     // Usuário padrão restaura via /me apenas com SIWE token + Google UID
     const charlie = privateKeyToAccount(
@@ -596,7 +656,7 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
     assert.equal(charlieMe.data.user.primaryAddress, charlie.address);
     assert.equal(charlieMe.data.user.isSandbox, false);
 
-    // Usuário sandbox exige também X-Admin-Token para restaurar via /me
+    // Usuário sandbox exige conta Google autorizada para restaurar via /me
     const sandboxAcc = privateKeyToAccount(
       ('0x' +
         crypto
@@ -606,8 +666,8 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
     );
     const sandboxLogin = await siweLogin(baseUrl, sandboxAcc, {
       googleUid: 'google-sandbox-me',
+      googleEmail: 'pcpcryptotransfer@gmail.com',
       isSandbox: true,
-      adminToken,
       displayLabel: 'Sandbox · Maria (N1)',
     });
     assert.equal(sandboxLogin.status, 200);
@@ -615,6 +675,7 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
     const sandboxMeDenied = await apiJson<{ code: string }>(baseUrl, '/api/v1/me', {
       token: sandboxLogin.data.token,
       googleUid: 'google-sandbox-me',
+      googleEmail: 'comum@gmail.com',
     });
     assert.equal(sandboxMeDenied.status, 403);
     assert.equal(sandboxMeDenied.data.code, 'ADMIN_ONLY_SANDBOX');
@@ -625,7 +686,7 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
       {
         token: sandboxLogin.data.token,
         googleUid: 'google-sandbox-me',
-        adminToken,
+        googleEmail: 'pcpcryptotransfer@gmail.com',
       }
     );
     assert.equal(sandboxMeOk.status, 200);
@@ -634,12 +695,6 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
   });
 
   it('persiste e restaura a carteira vinculada após reload/logout+login, respeitando desconexão explícita, desvínculo e restrição Sandbox', async () => {
-    const adminLogin = await apiJson<{ adminToken: string }>(baseUrl, '/api/v1/admin/login', {
-      method: 'POST',
-      body: { passcode: 'AdminTestPass2026!' },
-    });
-    assert.equal(adminLogin.status, 200);
-    const adminToken = adminLogin.data.adminToken;
 
     const persistAcc = privateKeyToAccount(
       ('0x' + crypto.createHash('sha256').update('e2e-persist-wallet').digest('hex')) as `0x${string}`
@@ -761,7 +816,7 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
     assert.equal(afterUnlink.status, 200);
     assert.equal(afterUnlink.data.linked, false);
 
-    // 7. Conta Sandbox vinculada exige X-Admin-Token válido para restaurar token de sessão
+    // 7. Conta Sandbox vinculada exige conta Google autorizada para restaurar token de sessão
     const sandboxDeniedRestore = await apiJson<{
       linked: boolean;
       restrictedByAdmin: boolean;
@@ -769,6 +824,7 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
     }>(baseUrl, '/api/v1/auth/restore-linked', {
       method: 'POST',
       googleUid: 'google-sandbox-me',
+      googleEmail: 'comum@gmail.com',
     });
     assert.equal(sandboxDeniedRestore.status, 200);
     assert.equal(sandboxDeniedRestore.data.linked, true);
@@ -783,7 +839,7 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
     }>(baseUrl, '/api/v1/auth/restore-linked', {
       method: 'POST',
       googleUid: 'google-sandbox-me',
-      adminToken,
+      googleEmail: 'pclpedroso@gmail.com',
     });
     assert.equal(sandboxAllowedRestore.status, 200);
     assert.equal(sandboxAllowedRestore.data.linked, true);

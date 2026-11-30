@@ -15,7 +15,7 @@ service cloud.firestore {
     }
 
     function isValidNetwork(net) {
-      return net is string && net in ['base', 'base-sepolia', 'polygon', 'arbitrum', 'optimism', 'bsc'];
+      return net is string && net in ['base', 'polygon', 'arbitrum', 'optimism', 'bsc', 'base-sepolia', 'polygon-amoy', 'arbitrum-sepolia', 'optimism-sepolia'];
     }
 
     function incoming() {

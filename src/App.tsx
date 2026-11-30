@@ -38,12 +38,9 @@ import {
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   apiRequest,
-  getAdminToken,
   getSessionToken,
-  setAdminToken,
   setFirebaseTokenProvider,
   setSessionToken,
-  subscribeAdminAuthChange,
 } from './lib/api.ts';
 import {
   auth,
@@ -175,7 +172,8 @@ export default function App() {
 
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [isAdminSession, setIsAdminSession] = useState<boolean>(() => Boolean(getAdminToken()));
+  const [isAdminSession, setIsAdminSession] = useState<boolean>(false);
+  const [adminSource, setAdminSource] = useState<'env' | 'database' | null>(null);
   const [wallet, setWallet] = useState<ConnectedWalletState | null>(null);
   const [linkedWallet, setLinkedWallet] = useState<LinkedWalletRecord | null>(null);
   const [linkedWalletDetected, setLinkedWalletDetected] = useState(false);
@@ -388,9 +386,9 @@ export default function App() {
   const handleReconnectLinkedWallet = useCallback(
     async (target: LinkedWalletRecord, activeFirebaseUser?: FirebaseUser | null) => {
       const isSandbox = target.providerKind === 'sandbox-a' || target.providerKind === 'sandbox-b';
-      if (isSandbox && !getAdminToken()) {
+      if (isSandbox && !isAdminSession) {
         setReconnectError(
-          'O Modo Sandbox está restrito a administradores. Autentique na aba Administração para usar esta conta.'
+          'O Modo Sandbox está restrito a contas Google administrativas autorizadas.'
         );
         return;
       }
@@ -402,7 +400,6 @@ export default function App() {
           const { addressA, addressB } = await getSandboxAddresses();
           await apiRequest('/auth/sandbox-init', {
             method: 'POST',
-            useAdminToken: true,
             body: { addressA, addressB },
           });
         }
@@ -420,7 +417,6 @@ export default function App() {
         const signature = await signMessageWithWallet(connected, challenge.message);
         const verified = await apiRequest<{ token: string; user: UserProfile }>('/auth/verify', {
           method: 'POST',
-          useAdminToken: isSandbox,
           body: {
             address: connected.address,
             message: challenge.message,
@@ -446,7 +442,7 @@ export default function App() {
         setReconnectingLinked(false);
       }
     },
-    [handleAuthenticated]
+    [handleAuthenticated, isAdminSession]
   );
 
   const handleAuthenticatedRef = useRef(handleAuthenticated);
@@ -465,7 +461,6 @@ export default function App() {
         });
 
         const existingSession = getSessionToken();
-        const existingAdmin = getAdminToken();
         setRestoringSession(true);
 
         const buildRestoredWallet = async (
@@ -508,11 +503,14 @@ export default function App() {
 
         void (async () => {
           try {
-            if (existingAdmin) {
-              await apiRequest('/admin/session', { useAdminToken: true }).catch(() => {
-                // Se expirado/inválido, apiRequest já limpa adminToken automaticamente
-              });
-            }
+            const googleSession = await apiRequest<{
+              ok: boolean;
+              isAdmin?: boolean;
+              adminSource?: 'env' | 'database' | null;
+            }>('/auth/google-session').catch(() => null);
+            const resolvedAdmin = Boolean(googleSession?.isAdmin);
+            setIsAdminSession(resolvedAdmin);
+            setAdminSource(googleSession?.adminSource ?? null);
 
             const savedWallet = await loadLinkedWallet(nextUser.uid).catch((err) => {
               console.error('Erro ao carregar carteira vinculada:', err);
@@ -522,9 +520,7 @@ export default function App() {
 
             if (existingSession && getSessionToken()) {
               try {
-                const meRes = await apiRequest<{ user: UserProfile }>('/me', {
-                  includeAdminToken: true,
-                });
+                const meRes = await apiRequest<{ user: UserProfile }>('/me');
                 const restoredUser = meRes.user;
                 const restoredWallet = await buildRestoredWallet(restoredUser, {
                   providerKind: savedWallet?.providerKind ?? 'metamask',
@@ -546,7 +542,6 @@ export default function App() {
 
             const restoreRes = await apiRequest<RestoreLinkedResponse>('/auth/restore-linked', {
               method: 'POST',
-              includeAdminToken: true,
             }).catch(() => null);
 
             if (restoreRes?.linked && restoreRes.wallet) {
@@ -622,7 +617,8 @@ export default function App() {
         setRestoringSession(false);
         setFirebaseTokenProvider(null);
         setSessionToken(null);
-        setAdminToken(null);
+        setIsAdminSession(false);
+        setAdminSource(null);
         setWallet(null);
         setLinkedWallet(null);
         setLinkedWalletDetected(false);
@@ -637,25 +633,6 @@ export default function App() {
       setAuthReady(true);
     });
     return () => unsub();
-  }, []);
-
-  useEffect(() => {
-    return subscribeAdminAuthChange((hasAdmin) => {
-      setIsAdminSession(hasAdmin);
-      if (!hasAdmin) {
-        setWallet((prev) => {
-          if (prev?.isSandbox) {
-            void apiRequest('/auth/logout', { method: 'POST' }).catch(() => {});
-            setSessionToken(null);
-            setSyncReady(false);
-            setUser(null);
-            setLimits(null);
-            return null;
-          }
-          return prev;
-        });
-      }
-    });
   }, []);
 
   useEffect(() => {
@@ -845,7 +822,8 @@ export default function App() {
   async function handleGoogleLogout() {
     void apiRequest('/auth/logout', { method: 'POST' }).catch(() => {});
     setSessionToken(null);
-    setAdminToken(null);
+    setIsAdminSession(false);
+    setAdminSource(null);
     setSyncReady(false);
     setWallet(null);
     setLinkedWallet(null);
@@ -874,11 +852,18 @@ export default function App() {
     { id: 'limits', label: 'Limites e Nível', icon: Shield },
     { id: 'history', label: 'Histórico', icon: History },
     { id: 'settings', label: 'Configurações', icon: SlidersHorizontal },
-    { id: 'admin', label: 'Administração', icon: Settings },
+    ...(isAdminSession ? [{ id: 'admin' as FullSection, label: 'Administração', icon: Settings }] : []),
   ];
 
   const primaryNavIds: FullSection[] = ['overview', 'send', 'charges', 'invoices'];
-  const secondaryNavIds: FullSection[] = ['links', 'contacts', 'limits', 'history', 'settings', 'admin'];
+  const secondaryNavIds: FullSection[] = [
+    'links',
+    'contacts',
+    'limits',
+    'history',
+    'settings',
+    ...(isAdminSession ? (['admin'] as FullSection[]) : []),
+  ];
   const primaryNavItems = navItems.filter((item) => primaryNavIds.includes(item.id));
   const secondaryNavItems = navItems.filter((item) => secondaryNavIds.includes(item.id));
   const isMoreSectionActive = secondaryNavIds.includes(section);
@@ -1340,7 +1325,11 @@ export default function App() {
           {section === 'settings' ? (
             <SettingsPage preferences={themePrefs} onUpdatePreferences={updateThemePrefs} />
           ) : section === 'admin' ? (
-            <AdminPage />
+            <AdminPage
+              isAdmin={isAdminSession}
+              adminEmail={firebaseUser?.email ?? null}
+              adminSource={adminSource}
+            />
           ) : restoringSession ? (
             <div className="mx-auto max-w-md rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 text-center space-y-2">
               <div className="text-sm font-medium text-[var(--app-text)]">Restaurando conexão da carteira...</div>
@@ -1401,23 +1390,14 @@ export default function App() {
 
                   <div className="flex flex-col gap-2.5 pt-1">
                     {linkedWalletRestrictedByAdmin ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setConnectModalOpen(true)}
-                          className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] cursor-pointer"
-                        >
-                          <Wallet className="h-4 w-4" />
-                          Conectar carteira real
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSection('admin')}
-                          className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-2.5 text-sm font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] cursor-pointer"
-                        >
-                          Ir para Administração
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        onClick={() => setConnectModalOpen(true)}
+                        className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] cursor-pointer"
+                      >
+                        <Wallet className="h-4 w-4" />
+                        Conectar carteira real
+                      </button>
                     ) : (
                       <>
                         <button

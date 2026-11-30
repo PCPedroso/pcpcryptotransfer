@@ -4,12 +4,9 @@ import { afterEach, describe, it } from 'node:test';
 import {
   ApiError,
   apiRequest,
-  getAdminToken,
   getSessionToken,
-  setAdminToken,
   setFirebaseTokenProvider,
   setSessionToken,
-  subscribeAdminAuthChange,
 } from '../src/lib/api.ts';
 import {
   DARK_PRESETS,
@@ -33,7 +30,7 @@ import {
 } from '../src/lib/wallet.ts';
 import { resolveClientFirebaseConfig } from '../src/lib/firebaseConfig.ts';
 
-describe('src/lib/api — tokens em memória, cabeçalhos e eventos admin', () => {
+describe('src/lib/api — tokens em memória, sessionStorage e cabeçalhos', () => {
   const originalFetch = globalThis.fetch;
 
   const origWindow = (globalThis as { window?: unknown }).window;
@@ -41,13 +38,12 @@ describe('src/lib/api — tokens em memória, cabeçalhos e eventos admin', () =
   afterEach(() => {
     globalThis.fetch = originalFetch;
     setSessionToken(null);
-    setAdminToken(null);
     setFirebaseTokenProvider(null);
     if (origWindow !== undefined) (globalThis as { window?: unknown }).window = origWindow;
     else delete (globalThis as { window?: unknown }).window;
   });
 
-  it('persiste tokens no sessionStorage da aba, restaura quando necessário e notifica alterações admin', () => {
+  it('persiste token SIWE no sessionStorage da aba e limpa ao desconectar', () => {
     const store = new Map<string, string>();
     (globalThis as unknown as { window: { sessionStorage: Storage } }).window = {
       sessionStorage: {
@@ -64,39 +60,29 @@ describe('src/lib/api — tokens em memória, cabeçalhos e eventos admin', () =
       },
     };
 
-    const events: boolean[] = [];
-    const unsub = subscribeAdminAuthChange((hasAdmin) => events.push(hasAdmin));
-
     setSessionToken('siwe-tok-1');
     assert.equal(getSessionToken(), 'siwe-tok-1');
     assert.equal(store.get('pcp_siwe_session_v1'), 'siwe-tok-1');
 
-    setAdminToken('adm-tok-1');
-    assert.equal(getAdminToken(), 'adm-tok-1');
-    assert.equal(store.get('pcp_admin_session_v1'), 'adm-tok-1');
-
-    setAdminToken(null);
-    assert.equal(getAdminToken(), null);
-    assert.equal(store.has('pcp_admin_session_v1'), false);
-    unsub();
-
-    assert.deepEqual(events, [true, false]);
+    setSessionToken(null);
+    assert.equal(getSessionToken(), null);
+    assert.equal(store.has('pcp_siwe_session_v1'), false);
   });
 
-  it('envia X-Firebase-Token, Bearer SIWE, X-Admin-Token (isolado ou combinado) e limpa tokens expirados em 401/403', async () => {
+  it('envia X-Firebase-Token e Bearer SIWE, limpando sessão expirada ou restrita em 401/403', async () => {
     const capturedHeaders: Record<string, string>[] = [];
     let callIdx = 0;
     globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
       capturedHeaders.push((init?.headers ?? {}) as Record<string, string>);
       callIdx += 1;
-      if (callIdx === 4) {
+      if (callIdx === 2) {
         return new Response(JSON.stringify({ code: 'SESSION_EXPIRED', message: 'Expirado' }), {
           status: 401,
         });
       }
-      if (callIdx === 5) {
-        return new Response(JSON.stringify({ code: 'ADMIN_EXPIRED', message: 'Admin expirado' }), {
-          status: 401,
+      if (callIdx === 3) {
+        return new Response(JSON.stringify({ code: 'ADMIN_ONLY_SANDBOX', message: 'Restrito' }), {
+          status: 403,
         });
       }
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
@@ -104,21 +90,11 @@ describe('src/lib/api — tokens em memória, cabeçalhos e eventos admin', () =
 
     setFirebaseTokenProvider(async () => 'fb-jwt-123');
     setSessionToken('siwe-jwt-456');
-    setAdminToken('adm-jwt-789');
 
     await apiRequest('/me');
     assert.equal(capturedHeaders[0]['X-Firebase-Token'], 'fb-jwt-123');
     assert.equal(capturedHeaders[0].Authorization, 'Bearer siwe-jwt-456');
     assert.equal(capturedHeaders[0]['X-Admin-Token'], undefined);
-
-    await apiRequest('/me', { includeAdminToken: true });
-    assert.equal(capturedHeaders[1].Authorization, 'Bearer siwe-jwt-456');
-    assert.equal(capturedHeaders[1]['X-Admin-Token'], 'adm-jwt-789');
-
-    await apiRequest('/auth/sandbox-init', { method: 'POST', useAdminToken: true, body: {} });
-    assert.equal(capturedHeaders[2]['X-Firebase-Token'], 'fb-jwt-123');
-    assert.equal(capturedHeaders[2]['X-Admin-Token'], 'adm-jwt-789');
-    assert.equal(capturedHeaders[2].Authorization, undefined);
 
     await assert.rejects(
       () => apiRequest('/me'),
@@ -126,11 +102,12 @@ describe('src/lib/api — tokens em memória, cabeçalhos e eventos admin', () =
     );
     assert.equal(getSessionToken(), null);
 
+    setSessionToken('sandbox-jwt-789');
     await assert.rejects(
-      () => apiRequest('/admin/session', { useAdminToken: true }),
-      (err: unknown) => err instanceof ApiError && err.status === 401 && err.code === 'ADMIN_EXPIRED'
+      () => apiRequest('/me'),
+      (err: unknown) => err instanceof ApiError && err.status === 403 && err.code === 'ADMIN_ONLY_SANDBOX'
     );
-    assert.equal(getAdminToken(), null);
+    assert.equal(getSessionToken(), null);
   });
 });
 

@@ -382,6 +382,13 @@ export function initDatabase(): void {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS admin_users (
+      email TEXT PRIMARY KEY,
+      added_by TEXT NOT NULL,
+      note TEXT,
+      created_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_transfers_user_date ON transfers(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_charges_collector_date ON charges(collector_user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_charges_payer_date ON charges(payer_user_id, created_at);
@@ -440,6 +447,16 @@ function seedDefaultPolicies(): void {
     `);
     insertFee.run(crypto.randomUUID(), 'send', '*', 50, 50000, 5000000, now); // 0.50% | US$ 0.05 | US$ 5.00
     insertFee.run(crypto.randomUUID(), 'charge', '*', 100, 50000, 10000000, now); // 1.00% | US$ 0.05 | US$ 10.00
+  }
+
+  const adminCount = db.prepare('SELECT COUNT(*) as c FROM admin_users').get() as { c: number };
+  if (adminCount.c === 0) {
+    const insertAdmin = db.prepare(`
+      INSERT OR IGNORE INTO admin_users (email, added_by, note, created_at)
+      VALUES (?, 'system_bootstrap', 'Administrador inicial autorizado', ?)
+    `);
+    insertAdmin.run('pcpcryptotransfer@gmail.com', now);
+    insertAdmin.run('pclpedroso@gmail.com', now);
   }
 }
 

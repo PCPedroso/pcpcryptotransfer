@@ -303,81 +303,181 @@ export async function verifyLinkAcceptSignature(params: {
 }
 
 // ==========================================
-// Autenticação Administrativa (scrypt + env)
+// Autenticação Administrativa por Conta Google
+// (ADMIN_EMAILS em .env/.env.local + tabela admin_users)
 // ==========================================
 
-export function getAdminAuthStatus(): { configured: boolean; source: 'env' | 'claimed' | 'unclaimed' } {
-  const envCode = process.env.ADMIN_PASSCODE?.trim();
-  if (envCode) {
-    return { configured: true, source: 'env' };
-  }
-  const row = db
-    .prepare('SELECT value FROM system_settings WHERE key = ?')
-    .get('admin_passcode_hash') as { value: string } | undefined;
-  if (row) {
-    return { configured: true, source: 'claimed' };
-  }
-  return { configured: false, source: 'unclaimed' };
+export const INITIAL_ADMIN_EMAILS = [
+  'pcpcryptotransfer@gmail.com',
+  'pclpedroso@gmail.com',
+] as const;
+
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function normalizeAdminEmail(email: string): string {
+  return email.trim().toLowerCase();
 }
 
-function hashPasscode(passcode: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(passcode, salt, 64).toString('hex');
-  return `${salt}:${hash}`;
+export function getEnvAdminEmails(): string[] {
+  const raw = process.env.ADMIN_EMAILS?.trim();
+  if (!raw) return [];
+  const seen = new Set<string>();
+  for (const part of raw.split(/[,;\n]+/)) {
+    const norm = normalizeAdminEmail(part);
+    if (norm && SIMPLE_EMAIL_RE.test(norm)) {
+      seen.add(norm);
+    }
+  }
+  return Array.from(seen);
 }
 
-function verifyPasscodeHash(passcode: string, stored: string): boolean {
-  const [salt, hashHex] = stored.split(':');
-  if (!salt || !hashHex) return false;
-  const candidate = crypto.scryptSync(passcode, salt, 64);
-  const target = Buffer.from(hashHex, 'hex');
-  if (candidate.length !== target.length) return false;
-  return crypto.timingSafeEqual(candidate, target);
+export function getAdminAuthorization(email?: string | null): {
+  isAdmin: boolean;
+  source: 'env' | 'database' | null;
+  email: string | null;
+} {
+  if (!email) {
+    return { isAdmin: false, source: null, email: null };
+  }
+  const norm = normalizeAdminEmail(email);
+  if (!norm || !SIMPLE_EMAIL_RE.test(norm)) {
+    return { isAdmin: false, source: null, email: null };
+  }
+
+  const envEmails = getEnvAdminEmails();
+  if (envEmails.includes(norm)) {
+    return { isAdmin: true, source: 'env', email: norm };
+  }
+
+  try {
+    const row = db
+      .prepare('SELECT email FROM admin_users WHERE email = ?')
+      .get(norm) as { email: string } | undefined;
+    if (row) {
+      return { isAdmin: true, source: 'database', email: norm };
+    }
+  } catch {
+    // fallback caso banco ainda não tenha sido inicializado
+  }
+
+  return { isAdmin: false, source: null, email: norm };
 }
 
-export function claimAdminPasscode(passcode: string): { ok: boolean; error?: string } {
-  const status = getAdminAuthStatus();
-  if (status.configured) {
-    return { ok: false, error: 'Senha administrativa já configurada.' };
+export interface AdminUserSummary {
+  email: string;
+  source: 'env' | 'database';
+  addedBy: string;
+  note: string | null;
+  createdAt: string | null;
+  removable: boolean;
+}
+
+export function listAdminUsers(): AdminUserSummary[] {
+  const envEmails = new Set(getEnvAdminEmails());
+  const dbRows = db
+    .prepare('SELECT email, added_by, note, created_at FROM admin_users ORDER BY created_at ASC')
+    .all() as Array<{ email: string; added_by: string; note: string | null; created_at: string }>;
+
+  const map = new Map<string, AdminUserSummary>();
+
+  for (const envEmail of envEmails) {
+    map.set(envEmail, {
+      email: envEmail,
+      source: 'env',
+      addedBy: 'ADMIN_EMAILS (.env)',
+      note: 'Definido via variável de ambiente',
+      createdAt: null,
+      removable: false,
+    });
   }
-  if (passcode.trim().length < 8) {
-    return { ok: false, error: 'A senha administrativa deve ter no mínimo 8 caracteres.' };
+
+  for (const row of dbRows) {
+    const norm = normalizeAdminEmail(row.email);
+    if (envEmails.has(norm)) {
+      continue;
+    }
+    map.set(norm, {
+      email: norm,
+      source: 'database',
+      addedBy: row.added_by,
+      note: row.note,
+      createdAt: row.created_at,
+      removable: true,
+    });
   }
-  const hashed = hashPasscode(passcode.trim());
+
+  return Array.from(map.values());
+}
+
+export function addAdminUser(
+  rawEmail: string,
+  actorEmail: string,
+  note?: string
+): { ok: true; email: string } | { ok: false; error: string } {
+  const email = normalizeAdminEmail(rawEmail);
+  if (!email || email.length > 254 || !SIMPLE_EMAIL_RE.test(email)) {
+    return { ok: false, error: 'Informe um endereço de e-mail Google válido.' };
+  }
+
+  const existing = db.prepare('SELECT email FROM admin_users WHERE email = ?').get(email) as
+    | { email: string }
+    | undefined;
+  if (existing || getEnvAdminEmails().includes(email)) {
+    return { ok: false, error: 'Este e-mail já está autorizado como administrador.' };
+  }
+
   const now = new Date().toISOString();
-  const res = db
-    .prepare('INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)')
-    .run('admin_passcode_hash', hashed, now);
-  if (res.changes === 0) {
-    return { ok: false, error: 'Senha administrativa já foi reivindicada.' };
+  const cleanNote = note ? note.replace(/[<>]/g, '').trim().slice(0, 140) || null : null;
+  db.prepare(`
+    INSERT INTO admin_users (email, added_by, note, created_at)
+    VALUES (?, ?, ?, ?)
+  `).run(email, normalizeAdminEmail(actorEmail), cleanNote, now);
+
+  appendAuditLog(
+    normalizeAdminEmail(actorEmail),
+    'ADMIN_USER_ADDED',
+    null,
+    { email, note: cleanNote },
+    `Administrador Google cadastrado: ${email}`
+  );
+  return { ok: true, email };
+}
+
+export function removeAdminUser(
+  rawEmail: string,
+  actorEmail: string
+): { ok: true } | { ok: false; error: string } {
+  const email = normalizeAdminEmail(rawEmail);
+  const actor = normalizeAdminEmail(actorEmail);
+  if (!email) {
+    return { ok: false, error: 'E-mail inválido.' };
   }
-  appendAuditLog('admin_bootstrap', 'ADMIN_CLAIMED', null, { source: 'claimed' }, 'Configuração inicial de acesso administrativo');
+  if (email === actor) {
+    return { ok: false, error: 'Não é permitido remover seu próprio acesso administrativo.' };
+  }
+  if (getEnvAdminEmails().includes(email)) {
+    return {
+      ok: false,
+      error: 'Administradores definidos em ADMIN_EMAILS (.env/.env.local) só podem ser alterados no arquivo de ambiente.',
+    };
+  }
+
+  const existing = db.prepare('SELECT email, added_by FROM admin_users WHERE email = ?').get(email) as
+    | { email: string; added_by: string }
+    | undefined;
+  if (!existing) {
+    return { ok: false, error: 'Administrador não encontrado no cadastro.' };
+  }
+
+  db.prepare('DELETE FROM admin_users WHERE email = ?').run(email);
+  appendAuditLog(
+    actor,
+    'ADMIN_USER_REMOVED',
+    existing,
+    null,
+    `Administrador Google removido: ${email}`
+  );
   return { ok: true };
-}
-
-export function verifyAdminPasscode(passcode: string): boolean {
-  const envCode = process.env.ADMIN_PASSCODE?.trim();
-  if (envCode) {
-    const a = crypto.createHash('sha256').update(passcode).digest();
-    const b = crypto.createHash('sha256').update(envCode).digest();
-    return crypto.timingSafeEqual(a, b);
-  }
-  const row = db
-    .prepare('SELECT value FROM system_settings WHERE key = ?')
-    .get('admin_passcode_hash') as { value: string } | undefined;
-  if (!row) return false;
-  return verifyPasscodeHash(passcode, row.value);
-}
-
-export function signAdminToken(): string {
-  const now = Math.floor(Date.now() / 1000);
-  const payload = { role: 'admin', iat: now, exp: now + 4 * 60 * 60 };
-  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(`admin:${body}`)
-    .digest('base64url');
-  return `${body}.${sig}`;
 }
 
 export function getDeterministicSandboxAddresses(): [string, string] {
@@ -389,44 +489,35 @@ export function getDeterministicSandboxAddresses(): [string, string] {
   return [addrFor('a'), addrFor('b')];
 }
 
-export function verifyAdminRequest(req: Request): { ok: true } | { ok: false; code: string; message: string } {
-  const header = req.headers['x-admin-token'] as string | undefined;
-  if (!header) {
-    return { ok: false, code: 'ADMIN_UNAUTHORIZED', message: 'Acesso administrativo requerido.' };
-  }
-  const parts = header.split('.');
-  if (parts.length !== 2) {
-    return { ok: false, code: 'ADMIN_INVALID', message: 'Token administrativo inválido.' };
-  }
-  const [body, sig] = parts;
-  const expected = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(`admin:${body}`)
-    .digest('base64url');
-
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expected);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return { ok: false, code: 'ADMIN_INVALID', message: 'Assinatura administrativa inválida.' };
-  }
-  try {
-    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as {
-      role: string;
-      exp: number;
+export function verifyAdminRequest(
+  req: AuthenticatedRequest
+):
+  | { ok: true; email: string; source: 'env' | 'database' }
+  | { ok: false; status: 401 | 403; code: string; message: string } {
+  if (!req.googleUser?.email) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'GOOGLE_AUTH_REQUIRED',
+      message: 'Faça login com sua conta Google primeiro.',
     };
-    if (parsed.role !== 'admin' || Math.floor(Date.now() / 1000) > parsed.exp) {
-      return { ok: false, code: 'ADMIN_EXPIRED', message: 'Sessão administrativa expirada.' };
-    }
-    return { ok: true };
-  } catch {
-    return { ok: false, code: 'ADMIN_INVALID', message: 'Token administrativo corrompido.' };
   }
+  const authz = getAdminAuthorization(req.googleUser.email);
+  if (!authz.isAdmin || !authz.source || !authz.email) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'ADMIN_FORBIDDEN',
+      message: 'Acesso administrativo restrito a contas Google autorizadas.',
+    };
+  }
+  return { ok: true, email: authz.email, source: authz.source };
 }
 
-export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
+export function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
   const check = verifyAdminRequest(req);
   if (!check.ok) {
-    res.status(401).json({ code: check.code, message: check.message });
+    res.status(check.status).json({ code: check.code, message: check.message });
     return;
   }
   next();

@@ -4,6 +4,6 @@ process.env.SQLITE_DB_PATH = ':memory:';
 process.env.SKIP_SERVER_BOOTSTRAP = '1';
 process.env.SESSION_SECRET = 'test-session-secret-pcp-crypto-transfer-2026';
 process.env.ENCRYPTION_KEY = 'test-encryption-key-pcp-crypto-transfer-2026';
-delete process.env.ADMIN_PASSCODE;
+delete process.env.ADMIN_EMAILS;
 
 export {};

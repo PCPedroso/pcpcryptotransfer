@@ -1,6 +1,5 @@
-// Tokens de sessão escopados à aba atual (sessionStorage + fallback em memória JS, nunca localStorage)
+// Token de sessão SIWE escopado à aba atual (sessionStorage + fallback em memória JS, nunca localStorage)
 const SESSION_STORAGE_KEY = 'pcp_siwe_session_v1';
-const ADMIN_STORAGE_KEY = 'pcp_admin_session_v1';
 
 function readTabStorage(key: string): string | null {
   try {
@@ -28,7 +27,6 @@ function writeTabStorage(key: string, value: string | null): void {
 }
 
 let sessionTokenMemory: string | null = readTabStorage(SESSION_STORAGE_KEY);
-let adminTokenMemory: string | null = readTabStorage(ADMIN_STORAGE_KEY);
 let firebaseTokenProvider: (() => Promise<string | null>) | null = null;
 
 export function setFirebaseTokenProvider(provider: (() => Promise<string | null>) | null): void {
@@ -45,29 +43,6 @@ export function getSessionToken(): string | null {
     sessionTokenMemory = readTabStorage(SESSION_STORAGE_KEY);
   }
   return sessionTokenMemory;
-}
-
-const adminAuthListeners = new Set<(hasAdmin: boolean) => void>();
-
-export function setAdminToken(token: string | null): void {
-  adminTokenMemory = token;
-  writeTabStorage(ADMIN_STORAGE_KEY, token);
-  const active = Boolean(token);
-  adminAuthListeners.forEach((cb) => cb(active));
-}
-
-export function getAdminToken(): string | null {
-  if (!adminTokenMemory) {
-    adminTokenMemory = readTabStorage(ADMIN_STORAGE_KEY);
-  }
-  return adminTokenMemory;
-}
-
-export function subscribeAdminAuthChange(callback: (hasAdmin: boolean) => void): () => void {
-  adminAuthListeners.add(callback);
-  return () => {
-    adminAuthListeners.delete(callback);
-  };
 }
 
 export class ApiError extends Error {
@@ -88,8 +63,6 @@ export async function apiRequest<T>(
   options: {
     method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
     body?: unknown;
-    useAdminToken?: boolean;
-    includeAdminToken?: boolean;
   } = {}
 ): Promise<T> {
   const headers: Record<string, string> = {
@@ -103,18 +76,9 @@ export async function apiRequest<T>(
     }
   }
 
-  const activeAdminToken = getAdminToken();
   const activeSessionToken = getSessionToken();
-
-  if (options.useAdminToken && activeAdminToken) {
-    headers['X-Admin-Token'] = activeAdminToken;
-  } else {
-    if (activeSessionToken) {
-      headers['Authorization'] = `Bearer ${activeSessionToken}`;
-    }
-    if (options.includeAdminToken && activeAdminToken) {
-      headers['X-Admin-Token'] = activeAdminToken;
-    }
+  if (activeSessionToken) {
+    headers['Authorization'] = `Bearer ${activeSessionToken}`;
   }
 
   const res = await fetch(`/api/v1${path}`, {
@@ -136,14 +100,7 @@ export async function apiRequest<T>(
     if (res.status === 401 && (code === 'SESSION_EXPIRED' || code === 'UNAUTHORIZED')) {
       setSessionToken(null);
     }
-    if (
-      res.status === 401 &&
-      options.useAdminToken &&
-      (code === 'ADMIN_EXPIRED' || code === 'ADMIN_INVALID' || code === 'ADMIN_UNAUTHORIZED')
-    ) {
-      setAdminToken(null);
-    }
-    if (res.status === 403 && code === 'ADMIN_ONLY_SANDBOX' && !options.useAdminToken) {
+    if (res.status === 403 && code === 'ADMIN_ONLY_SANDBOX') {
       setSessionToken(null);
     }
     throw new ApiError(

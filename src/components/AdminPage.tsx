@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Lock, Power, ShieldAlert } from 'lucide-react';
+import { Lock, Power, ShieldAlert, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { HARD_MAX_FEE_BPS, formatUsdFromMicros } from '../../shared/types.ts';
-import { apiRequest, getAdminToken, setAdminToken } from '../lib/api.ts';
+import { ApiError, apiRequest } from '../lib/api.ts';
+
+interface AdminUserRow {
+  email: string;
+  source: 'env' | 'database';
+  addedBy: string;
+  note: string | null;
+  createdAt: string | null;
+  removable: boolean;
+}
 
 interface AdminOverview {
   killSwitch: boolean;
@@ -11,6 +20,7 @@ interface AdminOverview {
     diffUsdMicros: number;
     balanced: boolean;
   };
+  admins: AdminUserRow[];
   users: Array<{
     id: string;
     primary_address: string;
@@ -54,12 +64,22 @@ interface AdminOverview {
   }>;
 }
 
-export function AdminPage() {
-  const [authStatus, setAuthStatus] = useState<{ configured: boolean; source: string } | null>(null);
-  const [passcode, setPasscode] = useState('');
-  const [hasToken, setHasToken] = useState(Boolean(getAdminToken()));
+interface Props {
+  isAdmin?: boolean;
+  adminEmail?: string | null;
+  adminSource?: 'env' | 'database' | null;
+}
+
+export function AdminPage({
+  isAdmin = true,
+  adminEmail = null,
+  adminSource = null,
+}: Props) {
+  const [forbidden, setForbidden] = useState(!isAdmin);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
 
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminNote, setNewAdminNote] = useState('');
   const [feeOpType, setFeeOpType] = useState<'send' | 'charge'>('send');
   const [feeBps, setFeeBps] = useState(50);
   const [feeReason, setFeeReason] = useState('');
@@ -67,42 +87,62 @@ export function AdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  async function loadStatus() {
-    const st = await apiRequest<{ configured: boolean; source: string }>('/admin/status');
-    setAuthStatus(st);
-  }
-
   async function loadOverview() {
-    const data = await apiRequest<AdminOverview>('/admin/overview', { useAdminToken: true });
-    setOverview(data);
+    try {
+      const data = await apiRequest<AdminOverview>('/admin/overview');
+      setForbidden(false);
+      setOverview(data);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 403 || err.status === 401)) {
+        setForbidden(true);
+        setOverview(null);
+        return;
+      }
+      setError(err instanceof Error ? err.message : 'Erro ao carregar console administrativo.');
+    }
   }
 
   useEffect(() => {
-    void loadStatus();
-    if (getAdminToken()) {
-      void loadOverview().catch(() => {
-        setAdminToken(null);
-        setHasToken(false);
-      });
+    setForbidden(!isAdmin);
+    if (isAdmin) {
+      void loadOverview();
+    } else {
+      setOverview(null);
     }
-  }, []);
+  }, [isAdmin, adminEmail]);
 
-  async function handleAuthSubmit(e: React.FormEvent) {
+  async function handleAddAdmin(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setFeedback(null);
     try {
-      const endpoint = authStatus?.configured ? '/admin/login' : '/admin/claim';
-      const res = await apiRequest<{ adminToken: string }>(endpoint, {
+      await apiRequest('/admin/admins', {
         method: 'POST',
-        body: { passcode },
+        body: {
+          email: newAdminEmail.trim(),
+          note: newAdminNote.trim() || undefined,
+        },
       });
-      setAdminToken(res.adminToken);
-      setHasToken(true);
-      setPasscode('');
-      await loadStatus();
+      setNewAdminEmail('');
+      setNewAdminNote('');
+      setFeedback('Administrador Google autorizado com registro na trilha de auditoria.');
       await loadOverview();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Falha na autenticação administrativa.');
+      setError(err instanceof Error ? err.message : 'Erro ao cadastrar administrador.');
+    }
+  }
+
+  async function handleRemoveAdmin(email: string) {
+    setError(null);
+    setFeedback(null);
+    try {
+      await apiRequest(`/admin/admins/${encodeURIComponent(email)}`, {
+        method: 'DELETE',
+      });
+      setFeedback(`Acesso administrativo revogado para ${email}.`);
+      await loadOverview();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao remover administrador.');
     }
   }
 
@@ -113,7 +153,6 @@ export function AdminPage() {
     try {
       await apiRequest('/admin/kill-switch', {
         method: 'POST',
-        useAdminToken: true,
         body: { active: !overview.killSwitch, reason: killReason },
       });
       setKillReason('');
@@ -131,7 +170,6 @@ export function AdminPage() {
     try {
       await apiRequest('/admin/policies/fee', {
         method: 'POST',
-        useAdminToken: true,
         body: {
           opType: feeOpType,
           network: '*',
@@ -154,7 +192,6 @@ export function AdminPage() {
     try {
       await apiRequest(`/admin/users/${userId}/freeze`, {
         method: 'POST',
-        useAdminToken: true,
         body: {
           freeze: !currentlyFrozen,
           reason: !currentlyFrozen ? 'Revisão preventiva de risco pelo analista' : 'Liberação após análise',
@@ -169,47 +206,30 @@ export function AdminPage() {
   async function handleDecideRisk(id: string, decision: 'liberado' | 'confirmado_risco') {
     await apiRequest(`/admin/risk-events/${id}/decide`, {
       method: 'POST',
-      useAdminToken: true,
       body: { decision, reason: `Decisão de triagem: ${decision}` },
     });
     await loadOverview();
   }
 
-  if (!hasToken) {
+  if (forbidden) {
     return (
-      <div className="mx-auto max-w-md rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 space-y-4">
+      <div className="mx-auto max-w-lg rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 space-y-3">
         <div className="flex items-center gap-2.5">
-          <Lock className="h-5 w-5 text-[var(--app-text-muted)]" />
-          <div>
-            <h2 className="text-base font-semibold text-[var(--app-text)]">
-              {authStatus?.configured ? 'Entrar no Painel Administrativo' : 'Configuração Inicial de Administrador'}
-            </h2>
-            <p className="text-xs text-[var(--app-text-muted)]">
-              {authStatus?.configured
-                ? 'Toda alteração administrativa exige motivo e grava trilha de auditoria imutável.'
-                : 'Defina a senha inicial do administrador (armazenada com hash scrypt no servidor; configurável também via ADMIN_PASSCODE).'}
-            </p>
-          </div>
+          <Lock className="h-5 w-5 text-amber-500 shrink-0" />
+          <h2 className="text-base font-semibold text-[var(--app-text)]">
+            Acesso administrativo restrito
+          </h2>
         </div>
-
-        <form onSubmit={handleAuthSubmit} className="space-y-3">
-          <input
-            type="password"
-            required
-            minLength={8}
-            value={passcode}
-            onChange={(e) => setPasscode(e.target.value)}
-            placeholder={authStatus?.configured ? 'Senha administrativa' : 'Criar senha (mín. 8 caracteres)'}
-            className="w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
-          />
-          {error && <p className="text-xs font-medium text-red-600 dark:text-red-400">{error}</p>}
-          <button
-            type="submit"
-            className="w-full rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)]"
-          >
-            {authStatus?.configured ? 'Autenticar' : 'Definir senha e entrar'}
-          </button>
-        </form>
+        <p className="text-xs leading-relaxed text-[var(--app-text-muted)]">
+          Este painel é liberado exclusivamente para contas Google autorizadas em{' '}
+          <span className="font-mono text-[var(--app-text)]">ADMIN_EMAILS</span> (via{' '}
+          <span className="font-mono">.env.local</span> / <span className="font-mono">.env</span>) ou cadastradas por um administrador.
+        </p>
+        {adminEmail && (
+          <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] px-3 py-2 text-xs text-[var(--app-text-muted)]">
+            Conta Google atual: <span className="font-mono text-[var(--app-text)]">{adminEmail}</span>
+          </div>
+        )}
       </div>
     );
   }
@@ -222,27 +242,16 @@ export function AdminPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--app-accent)]/40 bg-[var(--app-accent-soft)] px-4 py-3 text-xs">
         <div className="space-y-0.5">
-          <div className="font-semibold text-[var(--app-accent-fg)]">
-            Sessão administrativa ativa
+          <div className="flex items-center gap-2 font-semibold text-[var(--app-accent-fg)]">
+            <ShieldCheck className="h-4 w-4 shrink-0" />
+            <span>
+              Administrador autenticado via Google{adminEmail ? ` (${adminEmail})` : ''}
+            </span>
           </div>
           <p className="text-[var(--app-text-muted)]">
-            O Modo Sandbox Testnet (Maria Silva / João Costa) está liberado para testes em Conectar Carteira durante esta sessão.
+            Autorização validada no servidor ({adminSource === 'env' ? 'definida via ADMIN_EMAILS' : 'cadastrada no banco'}). Modo Sandbox Testnet disponível em Conectar Carteira.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setAdminToken(null);
-            setHasToken(false);
-            setOverview(null);
-            setFeedback(null);
-            setError(null);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] whitespace-nowrap"
-        >
-          <Lock className="h-3.5 w-3.5" />
-          Sair do painel admin
-        </button>
       </div>
 
       {error && (
@@ -334,6 +343,82 @@ export function AdminPage() {
             {formatUsdFromMicros(overview.reconciliation.invoicesTotalUsdMicros)}
           </div>
         </form>
+      </div>
+
+      {/* Administradores Google autorizados */}
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 space-y-4">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-[var(--app-text)]">
+              Contas Google com acesso administrativo
+            </h3>
+            <p className="text-xs text-[var(--app-text-muted)]">
+              Combinado entre <span className="font-mono">ADMIN_EMAILS</span> (.env / .env.local) e o cadastro abaixo.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleAddAdmin} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
+          <input
+            type="email"
+            required
+            value={newAdminEmail}
+            onChange={(e) => setNewAdminEmail(e.target.value)}
+            placeholder="novo.admin@gmail.com"
+            className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs text-[var(--app-text)]"
+          />
+          <input
+            type="text"
+            maxLength={140}
+            value={newAdminNote}
+            onChange={(e) => setNewAdminNote(e.target.value)}
+            placeholder="Observação opcional (ex.: Compliance)"
+            className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs text-[var(--app-text)]"
+          />
+          <button
+            type="submit"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--app-accent)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)] whitespace-nowrap"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            Adicionar admin
+          </button>
+        </form>
+
+        <div className="divide-y divide-[var(--app-border)] text-xs">
+          {overview.admins.map((adm) => {
+            const isSelf = Boolean(adminEmail && adm.email.toLowerCase() === adminEmail.toLowerCase());
+            return (
+              <div key={adm.email} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-medium text-[var(--app-text)]">{adm.email}</span>
+                    <span className="rounded bg-[var(--app-surface-alt)] px-2 py-0.5 text-[10px] font-medium text-[var(--app-text-muted)]">
+                      {adm.source === 'env' ? 'ADMIN_EMAILS (.env)' : 'Cadastro'}
+                    </span>
+                    {isSelf && (
+                      <span className="rounded bg-[var(--app-accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--app-accent-fg)]">
+                        Você
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[var(--app-text-muted)]">
+                    {adm.note || 'Sem observação'} · por {adm.addedBy}
+                  </div>
+                </div>
+                {adm.removable && !isSelf && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRemoveAdmin(adm.email)}
+                    className="inline-flex items-center gap-1 rounded-md border border-red-500/30 px-2.5 py-1 text-[11px] font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Remover
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
