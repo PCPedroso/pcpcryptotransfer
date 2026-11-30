@@ -168,7 +168,7 @@ service cloud.firestore {
         && data.txHash is string
         && data.txHash.size() <= 128
         && data.status is string
-        && data.status in ['pendente', 'confirmado', 'falhou']
+        && data.status in ['pendente', 'confirmada', 'confirmado', 'falhou']
         && data.createdAt is string
         && data.createdAt.size() >= 1
         && data.createdAt.size() <= 40

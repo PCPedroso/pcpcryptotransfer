@@ -17,6 +17,9 @@ Todas as alterações relevantes do **PCP Crypto Transfer** (mudanças em fluxos
 ### Regras, Limites e Taxas
 - Documentados integralmente os critérios reais de promoção automática (`N0 -> N1` e `N1 -> N2`), diferenciando contas de produção do estado inicial semeado em contas demonstrativas Sandbox. [`limits`] [`admin`]
 
+### Correções
+- Alinhadas as regras de segurança do Firestore (`firestore.rules`), o blueprint (`firebase-blueprint.json`), o sincronizador cliente e `/api/v1/sync/restore` para aceitar e normalizar o status `confirmada` em transferências sincronizadas após confirmação on-chain. [`send`] [`history`] [`api-webhooks-e-eventos`]
+
 ---
 
 ## [2026-11-27] - Linha de Base MVP PCP Crypto Transfer

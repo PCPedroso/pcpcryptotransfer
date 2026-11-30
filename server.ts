@@ -949,7 +949,7 @@ app.post('/api/v1/sync/restore', requireAuth, (req: AuthenticatedRequest, res) =
             feeUsdMicros: z.number().int().min(0),
             feeBrlCents: z.number().int().min(0),
             txHash: z.string().max(128).optional().nullable(),
-            status: z.enum(['pendente', 'confirmado', 'falhou']).default('pendente'),
+            status: z.enum(['pendente', 'confirmada', 'confirmado', 'falhou']).default('pendente'),
             createdAt: z.string().min(1).max(40),
             confirmedAt: z.string().max(40).optional().nullable(),
           })
@@ -1083,6 +1083,7 @@ app.post('/api/v1/sync/restore', requireAuth, (req: AuthenticatedRequest, res) =
         t.createdAt
       );
 
+      const normalizedStatus = t.status === 'confirmado' ? 'confirmada' : t.status;
       const info = db
         .prepare(`
           INSERT OR IGNORE INTO transfers (
@@ -1106,9 +1107,9 @@ app.post('/api/v1/sync/restore', requireAuth, (req: AuthenticatedRequest, res) =
           t.feeUsdMicros,
           t.feeBrlCents,
           t.txHash && t.txHash.trim() ? t.txHash.trim() : null,
-          t.status === 'confirmado' ? net.requiredConfirmations : 0,
+          normalizedStatus === 'confirmada' ? net.requiredConfirmations : 0,
           net.requiredConfirmations,
-          t.status,
+          normalizedStatus,
           `restored-${t.id}`,
           t.createdAt,
           t.confirmedAt && t.confirmedAt.trim() ? t.confirmedAt.trim() : null

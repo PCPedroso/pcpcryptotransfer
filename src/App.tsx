@@ -302,7 +302,7 @@ export default function App() {
               feeUsdMicros: t.fee_usd_micros ?? 0,
               feeBrlCents: t.fee_brl_cents ?? 0,
               txHash: t.tx_hash ?? '',
-              status: (t.status as 'pendente' | 'confirmado' | 'falhou') || 'pendente',
+              status: (t.status as 'pendente' | 'confirmada' | 'confirmado' | 'falhou') || 'pendente',
               createdAt: t.created_at,
               confirmedAt: t.confirmed_at ?? '',
             }).catch((err) => {

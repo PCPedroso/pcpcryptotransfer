@@ -16,6 +16,7 @@ import {
   formatBrlFromCents,
   formatTokenUnits,
   formatUsdFromMicros,
+  normalizeTransferStatus,
   parseTokenInputToSmallest,
   shortenAddress,
   shortenAddressCompact,
@@ -66,6 +67,11 @@ describe('shared/types — formatação e aritmética de precisão', () => {
     assert.ok(TIER_CYCLE_META.N1.pendingFeeCapBrlCents < TIER_CYCLE_META.N2.pendingFeeCapBrlCents);
     assert.equal(TIER_CYCLE_META.N0.dailyChargesLimit, 3);
     assert.equal(TIER_CYCLE_META.N0.dailyLinksLimit, 2);
+    assert.equal(normalizeTransferStatus('confirmada'), 'confirmada');
+    assert.equal(normalizeTransferStatus('confirmado'), 'confirmada');
+    assert.equal(normalizeTransferStatus('falhou'), 'falhou');
+    assert.equal(normalizeTransferStatus('pendente'), 'pendente');
+    assert.equal(normalizeTransferStatus('desconhecido'), 'pendente');
   });
 });
 

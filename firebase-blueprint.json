@@ -246,7 +246,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["pendente", "confirmado", "falhou"]
+          "enum": ["pendente", "confirmada", "confirmado", "falhou"]
         },
         "createdAt": {
           "type": "string",

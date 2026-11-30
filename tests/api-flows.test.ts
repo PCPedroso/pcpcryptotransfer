@@ -325,13 +325,30 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
               status: 'confirmado',
               createdAt: new Date(Date.now() - 86400_000).toISOString(),
             },
+            {
+              id: 'restored-tr-2',
+              contactId: 'restored-contact-1',
+              recipientAddress: '0x2222222222222222222222222222222222222222',
+              recipientNickname: 'Restaurado Nuvem',
+              token: 'USDC',
+              network: 'base',
+              amountSmallest: '2000000',
+              tokenDecimals: 6,
+              brlCents: 1100,
+              feeBps: 50,
+              feeUsdMicros: 50000,
+              feeBrlCents: 28,
+              txHash: '0xrestoredtxhash654321',
+              status: 'confirmada',
+              createdAt: new Date(Date.now() - 43200_000).toISOString(),
+            },
           ],
         },
       }
     );
     assert.equal(restoreRes.status, 200);
     assert.equal(restoreRes.data.restoredContacts, 1);
-    assert.equal(restoreRes.data.restoredTransfers, 1);
+    assert.equal(restoreRes.data.restoredTransfers, 2);
 
     // 3. Exportação CSV inclui o registro restaurado
     const csvRes = await apiJson<string>(baseUrl, '/api/v1/export/csv', {

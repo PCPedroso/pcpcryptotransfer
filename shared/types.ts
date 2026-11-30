@@ -230,3 +230,9 @@ export function shortenAddressCompact(addr: string): string {
   if (!addr || addr.length < 10) return addr;
   return `${addr.slice(0, 4)}...${addr.slice(-4)}`;
 }
+
+export function normalizeTransferStatus(status: unknown): TransferStatus {
+  if (status === 'confirmada' || status === 'confirmado') return 'confirmada';
+  if (status === 'falhou') return 'falhou';
+  return 'pendente';
+}

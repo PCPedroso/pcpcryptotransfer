@@ -22,6 +22,7 @@ import {
 } from 'firebase/firestore';
 import defaultFirebaseConfig from '../../firebase-applet-config.json';
 import { NETWORK_LIST, type NetworkKey, type TokenSymbol } from '../../shared/networks.ts';
+import { normalizeTransferStatus } from '../../shared/types.ts';
 import { resolveClientFirebaseConfig, type ClientFirebaseEnv } from './firebaseConfig.ts';
 import type { WalletProviderKind } from './wallet.ts';
 
@@ -449,7 +450,7 @@ export interface SavedTransferRecord {
   feeUsdMicros: number;
   feeBrlCents: number;
   txHash: string;
-  status: 'pendente' | 'confirmado' | 'falhou';
+  status: 'pendente' | 'confirmada' | 'falhou';
   createdAt: string;
   confirmedAt: string;
 }
@@ -506,10 +507,7 @@ export async function loadSavedTransfers(
         feeUsdMicros: typeof d.feeUsdMicros === 'number' ? Math.trunc(d.feeUsdMicros) : 0,
         feeBrlCents: typeof d.feeBrlCents === 'number' ? Math.trunc(d.feeBrlCents) : 0,
         txHash: typeof d.txHash === 'string' ? d.txHash.slice(0, 128) : '',
-        status:
-          d.status === 'confirmado' || d.status === 'falhou' || d.status === 'pendente'
-            ? d.status
-            : 'pendente',
+        status: normalizeTransferStatus(d.status),
         createdAt: typeof d.createdAt === 'string' && d.createdAt ? d.createdAt.slice(0, 40) : new Date().toISOString(),
         confirmedAt: typeof d.confirmedAt === 'string' ? d.confirmedAt.slice(0, 40) : '',
       });
@@ -519,6 +517,8 @@ export async function loadSavedTransfers(
     handleFirestoreError(error, OperationType.LIST, transfersPath);
   }
 }
+
+export { normalizeTransferStatus };
 
 export async function saveTransferToFirestore(
   rawUid: string,
@@ -537,7 +537,7 @@ export async function saveTransferToFirestore(
     feeUsdMicros: number;
     feeBrlCents: number;
     txHash?: string | null;
-    status: 'pendente' | 'confirmado' | 'falhou';
+    status: 'pendente' | 'confirmada' | 'confirmado' | 'falhou';
     createdAt: string;
     confirmedAt?: string | null;
   }
@@ -565,6 +565,7 @@ export async function saveTransferToFirestore(
   const createdAt = (transfer.createdAt || new Date().toISOString()).slice(0, 40);
   const feeBps = Math.max(0, Math.min(200, Math.trunc(transfer.feeBps)));
   const tokenDecimals = Math.max(0, Math.min(18, Math.trunc(transfer.tokenDecimals)));
+  const normalizedStatus = normalizeTransferStatus(transfer.status);
 
   const transferPath = `users/${uid}/transfers/${id}`;
   const transferRef = doc(db, 'users', uid, 'transfers', id);
@@ -588,7 +589,7 @@ export async function saveTransferToFirestore(
         feeUsdMicros: Math.max(0, Math.trunc(transfer.feeUsdMicros)),
         feeBrlCents: Math.max(0, Math.trunc(transfer.feeBrlCents)),
         txHash,
-        status: transfer.status,
+        status: normalizedStatus,
         createdAt,
         confirmedAt,
         serverCreatedAt: serverTimestamp(),
@@ -596,12 +597,12 @@ export async function saveTransferToFirestore(
       });
     } else {
       const prev = existing.data();
-      if (prev.txHash === txHash && prev.status === transfer.status && prev.confirmedAt === confirmedAt) {
+      if (prev.txHash === txHash && prev.status === normalizedStatus && prev.confirmedAt === confirmedAt) {
         return;
       }
       await updateDoc(transferRef, {
         txHash,
-        status: transfer.status,
+        status: normalizedStatus,
         confirmedAt,
         serverUpdatedAt: serverTimestamp(),
       });
