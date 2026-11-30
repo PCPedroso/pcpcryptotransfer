@@ -274,7 +274,8 @@ describe('server/auth & firebaseAdmin — SIWE, EIP-712, sessões, Google e Admi
   it('autoriza admins via contas Google iniciais, ADMIN_EMAILS (.env/.env.local) e cadastro auditável', () => {
     delete process.env.ADMIN_EMAILS;
 
-    // 1. As duas contas Google iniciais vêm cadastradas na inicialização do banco
+    // 1. As contas Google iniciais vêm cadastradas na inicialização do banco
+    assert.ok(INITIAL_ADMIN_EMAILS.includes('nexus.suite.core@gmail.com'));
     for (const initialEmail of INITIAL_ADMIN_EMAILS) {
       const authz = getAdminAuthorization(`  ${initialEmail.toUpperCase()}  `);
       assert.equal(authz.isAdmin, true);

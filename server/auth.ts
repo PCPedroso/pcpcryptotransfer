@@ -310,6 +310,7 @@ export async function verifyLinkAcceptSignature(params: {
 export const INITIAL_ADMIN_EMAILS = [
   'pcpcryptotransfer@gmail.com',
   'pclpedroso@gmail.com',
+  'nexus.suite.core@gmail.com',
 ] as const;
 
 const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

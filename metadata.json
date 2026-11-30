@@ -1,6 +1,8 @@
 {
-  "name": "Lastro",
+  "name": "pcpcryptotransfer",
   "description": "Plataforma não custodial de envio e cobrança de stablecoins em R$ para brasileiros.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

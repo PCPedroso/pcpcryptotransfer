@@ -457,6 +457,27 @@ function seedDefaultPolicies(): void {
     `);
     insertAdmin.run('pcpcryptotransfer@gmail.com', now);
     insertAdmin.run('pclpedroso@gmail.com', now);
+    insertAdmin.run('nexus.suite.core@gmail.com', now);
+    db.prepare('INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)').run(
+      'seeded_admin_nexus_suite_core_v1',
+      '1',
+      now
+    );
+  } else {
+    const nexusSeeded = db
+      .prepare('SELECT value FROM system_settings WHERE key = ?')
+      .get('seeded_admin_nexus_suite_core_v1') as { value: string } | undefined;
+    if (!nexusSeeded) {
+      db.prepare(`
+        INSERT OR IGNORE INTO admin_users (email, added_by, note, created_at)
+        VALUES (?, 'system_bootstrap', 'Administrador inicial autorizado', ?)
+      `).run('nexus.suite.core@gmail.com', now);
+      db.prepare('INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)').run(
+        'seeded_admin_nexus_suite_core_v1',
+        '1',
+        now
+      );
+    }
   }
 }
 
