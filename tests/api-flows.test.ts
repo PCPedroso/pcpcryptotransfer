@@ -52,12 +52,20 @@ async function apiJson<T = Record<string, unknown>>(
 async function siweLogin(
   baseUrl: string,
   account: ReturnType<typeof privateKeyToAccount>,
-  opts: { googleUid?: string; isSandbox?: boolean; adminToken?: string; displayLabel?: string } = {}
+  opts: {
+    googleUid?: string;
+    isSandbox?: boolean;
+    adminToken?: string;
+    displayLabel?: string;
+    providerKind?: string;
+    providerLabel?: string;
+    chainId?: number;
+  } = {}
 ) {
   const nonceRes = await apiJson<{ nonce: string; message: string }>(baseUrl, '/api/v1/auth/nonce', {
     method: 'POST',
     googleUid: opts.googleUid,
-    body: { address: account.address, chainId: 8453 },
+    body: { address: account.address, chainId: opts.chainId ?? 8453 },
   });
   assert.equal(nonceRes.status, 200);
   const signature = await account.signMessage({ message: nonceRes.data.message });
@@ -75,6 +83,9 @@ async function siweLogin(
         nonce: nonceRes.data.nonce,
         isSandbox: opts.isSandbox,
         displayLabel: opts.displayLabel,
+        providerKind: opts.providerKind,
+        providerLabel: opts.providerLabel,
+        chainId: opts.chainId,
       },
     }
   );
@@ -620,5 +631,164 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
     assert.equal(sandboxMeOk.status, 200);
     assert.equal(sandboxMeOk.data.user.primaryAddress, sandboxAcc.address);
     assert.equal(sandboxMeOk.data.user.isSandbox, true);
+  });
+
+  it('persiste e restaura a carteira vinculada após reload/logout+login, respeitando desconexão explícita, desvínculo e restrição Sandbox', async () => {
+    const adminLogin = await apiJson<{ adminToken: string }>(baseUrl, '/api/v1/admin/login', {
+      method: 'POST',
+      body: { passcode: 'AdminTestPass2026!' },
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminToken = adminLogin.data.adminToken;
+
+    const persistAcc = privateKeyToAccount(
+      ('0x' + crypto.createHash('sha256').update('e2e-persist-wallet').digest('hex')) as `0x${string}`
+    );
+
+    // 1. Login inicial via SIWE grava vínculo servidor Google UID <-> Carteira
+    const loginRes = await siweLogin(baseUrl, persistAcc, {
+      googleUid: 'google-persist-user',
+      providerKind: 'rabby',
+      providerLabel: 'Rabby Wallet',
+      chainId: 42161,
+    });
+    assert.equal(loginRes.status, 200);
+
+    // 2. Simula reload ou novo login Google (sem token SIWE em sessionStorage): restaura automaticamente
+    const restored = await apiJson<{
+      linked: boolean;
+      autoConnect: boolean;
+      restrictedByAdmin: boolean;
+      token?: string;
+      user?: { primaryAddress: string };
+      wallet?: { address: string; providerKind: string; providerLabel: string; chainId: number };
+    }>(baseUrl, '/api/v1/auth/restore-linked', {
+      method: 'POST',
+      googleUid: 'google-persist-user',
+    });
+    assert.equal(restored.status, 200);
+    assert.equal(restored.data.linked, true);
+    assert.equal(restored.data.autoConnect, true);
+    assert.equal(restored.data.restrictedByAdmin, false);
+    assert.ok(restored.data.token);
+    assert.equal(restored.data.user?.primaryAddress, persistAcc.address);
+    assert.equal(restored.data.wallet?.providerKind, 'rabby');
+    assert.equal(restored.data.wallet?.providerLabel, 'Rabby Wallet');
+    assert.equal(restored.data.wallet?.chainId, 42161);
+
+    // O token restaurado funciona imediatamente nas rotas protegidas
+    const meRestored = await apiJson<{ user: { primaryAddress: string } }>(baseUrl, '/api/v1/me', {
+      token: restored.data.token,
+      googleUid: 'google-persist-user',
+    });
+    assert.equal(meRestored.status, 200);
+    assert.equal(meRestored.data.user.primaryAddress, persistAcc.address);
+
+    // 3. Outro Google UID nunca recebe a carteira de outro usuário
+    const otherUserRestore = await apiJson<{ linked: boolean; token?: string }>(
+      baseUrl,
+      '/api/v1/auth/restore-linked',
+      {
+        method: 'POST',
+        googleUid: 'google-other-intruder',
+      }
+    );
+    assert.equal(otherUserRestore.status, 200);
+    assert.equal(otherUserRestore.data.linked, false);
+    assert.equal(otherUserRestore.data.token, undefined);
+
+    // 4. Desconectar sessão explicitamente pausa auto_connect sem apagar o vínculo
+    const disconnectRes = await apiJson<{ ok: boolean }>(
+      baseUrl,
+      '/api/v1/auth/disconnect-wallet',
+      {
+        method: 'POST',
+        googleUid: 'google-persist-user',
+      }
+    );
+    assert.equal(disconnectRes.status, 200);
+
+    const afterDisconnect = await apiJson<{
+      linked: boolean;
+      autoConnect: boolean;
+      token?: string;
+    }>(baseUrl, '/api/v1/auth/restore-linked', {
+      method: 'POST',
+      googleUid: 'google-persist-user',
+    });
+    assert.equal(afterDisconnect.status, 200);
+    assert.equal(afterDisconnect.data.linked, true);
+    assert.equal(afterDisconnect.data.autoConnect, false);
+    assert.equal(afterDisconnect.data.token, undefined);
+
+    // 5. Reconectar via SIWE reativa auto_connect = 1
+    const relogin = await siweLogin(baseUrl, persistAcc, {
+      googleUid: 'google-persist-user',
+      providerKind: 'rabby',
+      providerLabel: 'Rabby Wallet',
+      chainId: 42161,
+    });
+    assert.equal(relogin.status, 200);
+
+    const afterRelogin = await apiJson<{ linked: boolean; autoConnect: boolean; token?: string }>(
+      baseUrl,
+      '/api/v1/auth/restore-linked',
+      {
+        method: 'POST',
+        googleUid: 'google-persist-user',
+      }
+    );
+    assert.equal(afterRelogin.status, 200);
+    assert.equal(afterRelogin.data.linked, true);
+    assert.equal(afterRelogin.data.autoConnect, true);
+    assert.ok(afterRelogin.data.token);
+
+    // 6. Desvincular remove o vínculo do servidor definitivamente
+    const unlinkRes = await apiJson<{ ok: boolean }>(baseUrl, '/api/v1/auth/linked-wallet', {
+      method: 'DELETE',
+      googleUid: 'google-persist-user',
+    });
+    assert.equal(unlinkRes.status, 200);
+
+    const afterUnlink = await apiJson<{ linked: boolean }>(
+      baseUrl,
+      '/api/v1/auth/restore-linked',
+      {
+        method: 'POST',
+        googleUid: 'google-persist-user',
+      }
+    );
+    assert.equal(afterUnlink.status, 200);
+    assert.equal(afterUnlink.data.linked, false);
+
+    // 7. Conta Sandbox vinculada exige X-Admin-Token válido para restaurar token de sessão
+    const sandboxDeniedRestore = await apiJson<{
+      linked: boolean;
+      restrictedByAdmin: boolean;
+      token?: string;
+    }>(baseUrl, '/api/v1/auth/restore-linked', {
+      method: 'POST',
+      googleUid: 'google-sandbox-me',
+    });
+    assert.equal(sandboxDeniedRestore.status, 200);
+    assert.equal(sandboxDeniedRestore.data.linked, true);
+    assert.equal(sandboxDeniedRestore.data.restrictedByAdmin, true);
+    assert.equal(sandboxDeniedRestore.data.token, undefined);
+
+    const sandboxAllowedRestore = await apiJson<{
+      linked: boolean;
+      restrictedByAdmin: boolean;
+      token?: string;
+      user?: { isSandbox: boolean };
+    }>(baseUrl, '/api/v1/auth/restore-linked', {
+      method: 'POST',
+      googleUid: 'google-sandbox-me',
+      adminToken,
+    });
+    assert.equal(sandboxAllowedRestore.status, 200);
+    assert.equal(sandboxAllowedRestore.data.linked, true);
+    assert.equal(sandboxAllowedRestore.data.restrictedByAdmin, false);
+    assert.ok(sandboxAllowedRestore.data.token);
+    assert.equal(sandboxAllowedRestore.data.user?.isSandbox, true);
   });
 });

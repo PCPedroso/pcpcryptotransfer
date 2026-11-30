@@ -87,6 +87,15 @@ export function InvoicesPage({
     ? Math.floor((Date.now() - new Date(oldestOpenFee.created_at).getTime()) / 86400_000)
     : 0;
 
+  const primaryOpenInvoice =
+    invoices.find((inv) => inv.status !== 'paga' && inv.total_usd_micros - inv.paid_usd_micros > 0) ?? null;
+  const primaryRemainingBrl = primaryOpenInvoice
+    ? Math.max(0, primaryOpenInvoice.total_brl_cents - primaryOpenInvoice.paid_brl_cents)
+    : 0;
+  const primaryRemainingUsd = primaryOpenInvoice
+    ? Math.max(0, primaryOpenInvoice.total_usd_micros - primaryOpenInvoice.paid_usd_micros)
+    : 0;
+
   function openSettleModal(inv: InvoiceItem) {
     const remaining = Math.max(100, inv.total_brl_cents - inv.paid_brl_cents);
     setPayingInv(inv);
@@ -166,7 +175,62 @@ export function InvoicesPage({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
+      {/* Resumo da fatura aberta em destaque */}
+      {primaryOpenInvoice && (
+        <section
+          aria-labelledby="invoice-summary-heading"
+          className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5 lg:p-6 flex flex-col gap-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-[var(--app-text-muted)]">
+                Ciclo {new Date(primaryOpenInvoice.period_start).toLocaleDateString('pt-BR')} a{' '}
+                {new Date(primaryOpenInvoice.period_end).toLocaleDateString('pt-BR')} · Vencimento{' '}
+                {new Date(primaryOpenInvoice.due_at).toLocaleDateString('pt-BR')}
+              </span>
+              <h2 id="invoice-summary-heading" className="font-display text-lg font-semibold text-[var(--app-text)]">
+                Fatura em Aberto
+              </h2>
+            </div>
+            <span
+              className={`text-xs font-medium px-2.5 py-1 rounded-md capitalize shrink-0 ${
+                primaryOpenInvoice.status === 'vencida'
+                  ? 'bg-red-500/15 text-red-700 dark:text-red-400'
+                  : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+              }`}
+            >
+              {primaryOpenInvoice.status === 'vencida' ? 'Vencida' : 'Em aberto'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-lg bg-[var(--app-surface-alt)] border border-[var(--app-border)]">
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[11px] text-[var(--app-text-muted)]">Saldo devedor acumulado</span>
+              <span className="font-mono text-2xl font-semibold text-[var(--app-text)] tabular-nums">
+                {formatBrlFromCents(primaryRemainingBrl)}
+              </span>
+            </div>
+            <div className="flex flex-col gap-0.5 sm:text-right">
+              <span className="text-[11px] text-[var(--app-text-muted)]">Equivalente em micro-USD</span>
+              <span className="font-mono text-base font-medium text-[var(--app-text)] tabular-nums">
+                {formatUsdFromMicros(primaryRemainingUsd)}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => openSettleModal(primaryOpenInvoice)}
+            className="w-full sm:w-auto sm:self-start inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-[var(--app-accent)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] transition-colors cursor-pointer"
+          >
+            <CreditCard className="h-4 w-4" />
+            Quitar fatura em 1 toque
+          </button>
+        </section>
+      )}
+
+      {/* Regras do ciclo e travas */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
           <div className="text-xs font-medium text-[var(--app-text-muted)]">1. Trava de valor pendente</div>
@@ -212,10 +276,11 @@ export function InvoicesPage({
         </div>
       )}
 
-      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6">
+      {/* Histórico de faturas */}
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5 lg:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--app-border)] pb-4">
           <div>
-            <h2 className="text-base font-semibold text-[var(--app-text)]">Faturas de taxas</h2>
+            <h2 className="font-display text-base font-semibold text-[var(--app-text)]">Faturas de taxas</h2>
             <p className="text-xs text-[var(--app-text-muted)]">
               Você pode quitar parcial ou totalmente a qualquer momento enviando para o tesouro oficial.
             </p>
@@ -267,8 +332,8 @@ export function InvoicesPage({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4 shrink-0">
-                    <div className="text-right font-mono tabular-nums">
+                  <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
+                    <div className="sm:text-right font-mono tabular-nums">
                       <div className="text-sm font-semibold text-[var(--app-text)]">
                         {formatBrlFromCents(remainingBrl)}
                       </div>
@@ -279,7 +344,7 @@ export function InvoicesPage({
                       <button
                         type="button"
                         onClick={() => openSettleModal(inv)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--app-accent)] px-3.5 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)] whitespace-nowrap"
+                        className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-lg bg-[var(--app-accent)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)] whitespace-nowrap cursor-pointer"
                       >
                         <CreditCard className="h-3.5 w-3.5" />
                         Quitar
@@ -293,69 +358,107 @@ export function InvoicesPage({
         )}
       </div>
 
-      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6">
-        <div className="border-b border-[var(--app-border)] pb-4">
-          <h2 className="text-base font-semibold text-[var(--app-text)]">Livro de taxas (Lançamentos imutáveis)</h2>
+      {/* Extrato detalhado de taxas — Cards no Mobile / Tabela no Desktop */}
+      <section aria-labelledby="ledger-heading" className="flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
+          <h2 id="ledger-heading" className="font-display text-base font-semibold text-[var(--app-text)]">
+            Livro de taxas (Lançamentos imutáveis)
+          </h2>
           <p className="text-xs text-[var(--app-text-muted)]">
-            Envio: 0,50% (piso US$ 0,05 / teto US$ 5,00) · Cobrança: 1,00% pago pelo cobrador (piso US$ 0,05 / teto US$ 10,00).
+            Envio: 0,50% (piso US$ 0,05 / teto US$ 5,00) · Cobrança: 1,00% do cobrador.
           </p>
         </div>
 
         {feeEntries.length === 0 ? (
-          <div className="py-10 text-center text-sm text-[var(--app-text-muted)]">Nenhum lançamento de taxa ainda.</div>
-        ) : (
-          <div className="mt-2 overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-[var(--app-border)] text-[var(--app-text-muted)]">
-                  <th className="py-2.5 pr-3">Data</th>
-                  <th className="py-2.5 px-3">Operação</th>
-                  <th className="py-2.5 px-3 text-right">Base (R$)</th>
-                  <th className="py-2.5 px-3 text-right">Taxa (bps)</th>
-                  <th className="py-2.5 px-3 text-right">Valor Taxa</th>
-                  <th className="py-2.5 pl-3 text-right">Estado</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--app-border)]">
-                {feeEntries.map((fe) => (
-                  <tr key={fe.id}>
-                    <td className="py-2.5 pr-3 text-[var(--app-text-muted)] tabular-nums">
-                      {new Date(fe.created_at).toLocaleString('pt-BR')}
-                    </td>
-                    <td className="py-2.5 px-3 font-medium text-[var(--app-text)]">
-                      {fe.op_type === 'send' ? 'Envio simples' : 'Cobrança recebida'}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-[var(--app-text)]">
-                      {formatBrlFromCents(fe.base_brl_cents)}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-[var(--app-text-muted)]">
-                      {(fe.bps / 100).toFixed(2)}% ({fe.bps} bps)
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-medium text-[var(--app-text)] tabular-nums whitespace-nowrap">
-                      {formatBrlFromCents(fe.fee_brl_cents)} · {formatUsdFromMicros(fe.fee_usd_micros)}
-                    </td>
-                    <td className="py-2.5 pl-3 text-right font-medium capitalize text-[var(--app-text-muted)]">
-                      {fe.status.replace('_', ' ')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] py-10 text-center text-sm text-[var(--app-text-muted)]">
+            Nenhum lançamento de taxa ainda.
           </div>
+        ) : (
+          <>
+            {/* Cards no Mobile */}
+            <div className="flex flex-col gap-3 lg:hidden">
+              {feeEntries.map((fe) => (
+                <article
+                  key={fe.id}
+                  className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-4 flex flex-col gap-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-[var(--app-text)]">
+                      {fe.op_type === 'send' ? 'Envio simples' : 'Cobrança recebida'}
+                    </span>
+                    <span className="font-mono text-sm font-semibold text-[var(--app-text)] tabular-nums">
+                      {formatBrlFromCents(fe.fee_brl_cents)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--app-text-muted)] tabular-nums">
+                    <span>
+                      {new Date(fe.created_at).toLocaleDateString('pt-BR')} · {(fe.bps / 100).toFixed(2)}% s/{' '}
+                      {formatBrlFromCents(fe.base_brl_cents)}
+                    </span>
+                    <span>{formatUsdFromMicros(fe.fee_usd_micros)}</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            {/* Tabela no Desktop */}
+            <div className="hidden lg:block rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] overflow-hidden">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-[var(--app-surface-alt)] border-b border-[var(--app-border)] text-[var(--app-text-muted)]">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Data</th>
+                    <th className="px-4 py-3 font-medium">Operação</th>
+                    <th className="px-4 py-3 font-medium text-right">Base (R$)</th>
+                    <th className="px-4 py-3 font-medium text-right">Taxa (bps)</th>
+                    <th className="px-4 py-3 font-medium text-right">Valor Taxa</th>
+                    <th className="px-4 py-3 font-medium text-right">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--app-border)]">
+                  {feeEntries.map((fe) => (
+                    <tr key={fe.id} className="hover:bg-[var(--app-surface-alt)]/60 transition-colors">
+                      <td className="px-4 py-3 font-mono text-[var(--app-text-muted)] tabular-nums">
+                        {new Date(fe.created_at).toLocaleString('pt-BR')}
+                      </td>
+                      <td className="px-4 py-3 font-medium text-[var(--app-text)]">
+                        {fe.op_type === 'send' ? 'Envio simples' : 'Cobrança recebida'}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap text-[var(--app-text)]">
+                        {formatBrlFromCents(fe.base_brl_cents)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap text-[var(--app-text-muted)]">
+                        {(fe.bps / 100).toFixed(2)}% ({fe.bps} bps)
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-medium text-[var(--app-text)] tabular-nums whitespace-nowrap">
+                        {formatBrlFromCents(fe.fee_brl_cents)} · {formatUsdFromMicros(fe.fee_usd_micros)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-medium capitalize text-[var(--app-text-muted)]">
+                        {fe.status.replace('_', ' ')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
-      </div>
+      </section>
 
       {payingInv && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <form onSubmit={handleSettle} className="w-full max-w-md rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 space-y-4">
             <div className="flex items-start justify-between border-b border-[var(--app-border)] pb-3">
               <div>
-                <h3 className="text-base font-semibold text-[var(--app-text)]">Quitar fatura ao Tesouro</h3>
+                <h3 className="font-display text-base font-semibold text-[var(--app-text)]">Quitar fatura ao Tesouro</h3>
                 <p className="text-xs text-[var(--app-text-muted)]">
                   Pagamento direto da sua carteira registrada para o multisig do tesouro.
                 </p>
               </div>
-              <button type="button" onClick={() => setPayingInv(null)} className="text-[var(--app-text-muted)] hover:text-[var(--app-text)]">
+              <button
+                type="button"
+                onClick={() => setPayingInv(null)}
+                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center text-[var(--app-text-muted)] hover:text-[var(--app-text)] cursor-pointer"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -372,7 +475,7 @@ export function InvoicesPage({
                     const toks = cfg ? (Object.keys(cfg.tokens) as TokenSymbol[]) : ['USDC' as TokenSymbol];
                     if (!toks.includes(payTok)) setPayTok(toks[0]);
                   }}
-                  className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
+                  className="min-h-[44px] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
                 >
                   {MAINNET_NETWORKS.map((n) => (
                     <option key={n.key} value={n.key}>
@@ -383,7 +486,7 @@ export function InvoicesPage({
                 <select
                   value={payTok}
                   onChange={(e) => setPayTok(e.target.value as TokenSymbol)}
-                  className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
+                  className="min-h-[44px] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
                 >
                   {Object.keys(getNetworkConfig(payNet)?.tokens ?? {}).map((t) => (
                     <option key={t} value={t}>
@@ -401,7 +504,7 @@ export function InvoicesPage({
                 required
                 value={payBrlText}
                 onChange={(e) => setPayBrlText(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 font-mono text-sm text-[var(--app-text)]"
+                className="mt-1 min-h-[44px] w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 font-mono text-sm text-[var(--app-text)]"
               />
             </div>
 
@@ -421,7 +524,7 @@ export function InvoicesPage({
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50"
+              className="w-full min-h-[48px] rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50 cursor-pointer"
             >
               {busy ? 'Assinando EIP-712 e enviando...' : 'Assinar step-up e transferir ao Tesouro'}
             </button>

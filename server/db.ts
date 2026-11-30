@@ -118,6 +118,18 @@ export function initDatabase(): void {
       UNIQUE(user_id, address, wallet_type, network)
     );
 
+    CREATE TABLE IF NOT EXISTS google_wallet_links (
+      google_uid TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      address TEXT NOT NULL,
+      provider_kind TEXT NOT NULL,
+      provider_label TEXT NOT NULL,
+      chain_id INTEGER NOT NULL DEFAULT 8453,
+      auto_connect INTEGER NOT NULL DEFAULT 1,
+      verified_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS siwe_nonces (
       nonce TEXT PRIMARY KEY,
       address TEXT,

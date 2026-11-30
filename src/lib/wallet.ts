@@ -7,7 +7,14 @@ import {
   http,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { getNetworkConfig, getTokenConfig, type NetworkKey, type TokenSymbol } from '../../shared/networks.ts';
+import {
+  MAINNET_NETWORKS,
+  getNetworkConfig,
+  getTokenConfig,
+  type NetworkKey,
+  type TokenSymbol,
+} from '../../shared/networks.ts';
+import { formatTokenUnits } from '../../shared/types.ts';
 
 export type InjectedWalletKind = 'metamask' | 'rabby' | 'coinbase' | 'other';
 export type WalletProviderKind = InjectedWalletKind | 'sandbox-a' | 'sandbox-b';
@@ -347,6 +354,39 @@ export async function signTypedDataWithWallet<
   } as Parameters<typeof client.signTypedData>[0]);
 }
 
+export interface TokenBalanceEntry {
+  symbol: TokenSymbol;
+  supported: boolean;
+  status: 'ok' | 'error' | 'unsupported';
+  balanceSmallest: string;
+  decimals: number;
+  formatted: string;
+}
+
+export interface NetworkWalletBalances {
+  networkKey: NetworkKey;
+  networkName: string;
+  shortName: string;
+  chainId: number;
+  nativeSymbol: string;
+  nativeBalanceWei: string;
+  tokens: Record<TokenSymbol, TokenBalanceEntry>;
+}
+
+export interface ConsolidatedTokenSummary {
+  symbol: TokenSymbol;
+  totalSmallest18: string;
+  totalFormatted: string;
+  supportedNetworksCount: number;
+  errorNetworksCount: number;
+  perNetwork: Array<{
+    networkKey: NetworkKey;
+    networkName: string;
+    shortName: string;
+    entry: TokenBalanceEntry;
+  }>;
+}
+
 export async function readTokenBalance(
   wallet: ConnectedWalletState,
   networkKey: NetworkKey,
@@ -368,27 +408,226 @@ export async function readTokenBalance(
     };
   }
 
-  try {
-    const client = createPublicClient({
-      transport: http(net.rpcUrls[0], { timeout: 5000 }),
-    });
-    const [bal, nativeBal] = await Promise.all([
-      client.readContract({
-        address: tok.address,
-        abi: ERC20_ABI,
-        functionName: 'balanceOf',
-        args: [wallet.address],
-      }),
-      client.getBalance({ address: wallet.address }),
-    ]);
-    return {
-      balanceSmallest: bal.toString(),
-      decimals: tok.decimals,
-      nativeBalanceWei: nativeBal.toString(),
-    };
-  } catch {
-    return { balanceSmallest: '0', decimals: tok.decimals, nativeBalanceWei: '0' };
+  for (const rpcUrl of net.rpcUrls) {
+    try {
+      const client = createPublicClient({
+        transport: http(rpcUrl, { timeout: 5000 }),
+      });
+      const [bal, nativeBal] = await Promise.all([
+        client.readContract({
+          address: tok.address,
+          abi: ERC20_ABI,
+          functionName: 'balanceOf',
+          args: [wallet.address],
+        }),
+        client.getBalance({ address: wallet.address }).catch(() => 0n),
+      ]);
+      return {
+        balanceSmallest: bal.toString(),
+        decimals: tok.decimals,
+        nativeBalanceWei: nativeBal.toString(),
+      };
+    } catch {
+      // tenta o próximo RPC configurado na rede
+    }
   }
+
+  return { balanceSmallest: '0', decimals: tok.decimals, nativeBalanceWei: '0' };
+}
+
+export async function readWalletNetworkBalances(
+  wallet: ConnectedWalletState,
+  networkKey: NetworkKey
+): Promise<NetworkWalletBalances> {
+  const net = getNetworkConfig(networkKey);
+  if (!net) {
+    return {
+      networkKey,
+      networkName: networkKey,
+      shortName: networkKey,
+      chainId: 0,
+      nativeSymbol: 'ETH',
+      nativeBalanceWei: '0',
+      tokens: {
+        USDC: { symbol: 'USDC', supported: false, status: 'unsupported', balanceSmallest: '0', decimals: 6, formatted: '—' },
+        USDT: { symbol: 'USDT', supported: false, status: 'unsupported', balanceSmallest: '0', decimals: 6, formatted: '—' },
+      },
+    };
+  }
+
+  const symbols: TokenSymbol[] = ['USDC', 'USDT'];
+
+  if (wallet.isSandbox) {
+    const baseUnits = wallet.providerKind === 'sandbox-a' ? 2450n : 980n;
+    const tokens = {} as Record<TokenSymbol, TokenBalanceEntry>;
+    for (const sym of symbols) {
+      const tok = net.tokens[sym];
+      if (!tok) {
+        tokens[sym] = {
+          symbol: sym,
+          supported: false,
+          status: 'unsupported',
+          balanceSmallest: '0',
+          decimals: 6,
+          formatted: '—',
+        };
+      } else {
+        const smallest = (baseUnits * 10n ** BigInt(tok.decimals)).toString();
+        tokens[sym] = {
+          symbol: sym,
+          supported: true,
+          status: 'ok',
+          balanceSmallest: smallest,
+          decimals: tok.decimals,
+          formatted: formatTokenUnits(smallest, tok.decimals),
+        };
+      }
+    }
+    return {
+      networkKey: net.key,
+      networkName: net.name,
+      shortName: net.shortName,
+      chainId: net.chainId,
+      nativeSymbol: net.nativeCurrencySymbol,
+      nativeBalanceWei: '15000000000000000',
+      tokens,
+    };
+  }
+
+  for (const rpcUrl of net.rpcUrls) {
+    try {
+      const client = createPublicClient({
+        transport: http(rpcUrl, { timeout: 5000 }),
+      });
+
+      const supportedEntries = symbols.filter((sym) => Boolean(net.tokens[sym]));
+      const [nativeBal, ...tokenResults] = await Promise.all([
+        client.getBalance({ address: wallet.address }).catch(() => 0n),
+        ...supportedEntries.map((sym) =>
+          client.readContract({
+            address: net.tokens[sym]!.address,
+            abi: ERC20_ABI,
+            functionName: 'balanceOf',
+            args: [wallet.address],
+          })
+        ),
+      ]);
+
+      const tokens = {} as Record<TokenSymbol, TokenBalanceEntry>;
+      for (const sym of symbols) {
+        const tok = net.tokens[sym];
+        if (!tok) {
+          tokens[sym] = {
+            symbol: sym,
+            supported: false,
+            status: 'unsupported',
+            balanceSmallest: '0',
+            decimals: 6,
+            formatted: '—',
+          };
+          continue;
+        }
+        const idx = supportedEntries.indexOf(sym);
+        const smallest = (tokenResults[idx] ?? 0n).toString();
+        tokens[sym] = {
+          symbol: sym,
+          supported: true,
+          status: 'ok',
+          balanceSmallest: smallest,
+          decimals: tok.decimals,
+          formatted: formatTokenUnits(smallest, tok.decimals),
+        };
+      }
+
+      return {
+        networkKey: net.key,
+        networkName: net.name,
+        shortName: net.shortName,
+        chainId: net.chainId,
+        nativeSymbol: net.nativeCurrencySymbol,
+        nativeBalanceWei: nativeBal.toString(),
+        tokens,
+      };
+    } catch {
+      // tenta o próximo RPC configurado na rede
+    }
+  }
+
+  const errorTokens = {} as Record<TokenSymbol, TokenBalanceEntry>;
+  for (const sym of symbols) {
+    const tok = net.tokens[sym];
+    errorTokens[sym] = tok
+      ? {
+          symbol: sym,
+          supported: true,
+          status: 'error',
+          balanceSmallest: '0',
+          decimals: tok.decimals,
+          formatted: '—',
+        }
+      : {
+          symbol: sym,
+          supported: false,
+          status: 'unsupported',
+          balanceSmallest: '0',
+          decimals: 6,
+          formatted: '—',
+        };
+  }
+
+  return {
+    networkKey: net.key,
+    networkName: net.name,
+    shortName: net.shortName,
+    chainId: net.chainId,
+    nativeSymbol: net.nativeCurrencySymbol,
+    nativeBalanceWei: '0',
+    tokens: errorTokens,
+  };
+}
+
+export async function readAllMainnetBalances(
+  wallet: ConnectedWalletState
+): Promise<NetworkWalletBalances[]> {
+  return Promise.all(MAINNET_NETWORKS.map((net) => readWalletNetworkBalances(wallet, net.key)));
+}
+
+export function summarizeTokenBalances(
+  balances: NetworkWalletBalances[],
+  symbol: TokenSymbol
+): ConsolidatedTokenSummary {
+  let total18 = 0n;
+  let supportedNetworksCount = 0;
+  let errorNetworksCount = 0;
+  const perNetwork: ConsolidatedTokenSummary['perNetwork'] = [];
+
+  for (const net of balances) {
+    const entry = net.tokens[symbol];
+    if (entry.supported) {
+      supportedNetworksCount += 1;
+      if (entry.status === 'error') {
+        errorNetworksCount += 1;
+      } else {
+        const scaleDiff = BigInt(Math.max(0, 18 - entry.decimals));
+        total18 += BigInt(entry.balanceSmallest) * 10n ** scaleDiff;
+      }
+    }
+    perNetwork.push({
+      networkKey: net.networkKey,
+      networkName: net.networkName,
+      shortName: net.shortName,
+      entry,
+    });
+  }
+
+  return {
+    symbol,
+    totalSmallest18: total18.toString(),
+    totalFormatted: formatTokenUnits(total18.toString(), 18, 4),
+    supportedNetworksCount,
+    errorNetworksCount,
+    perNetwork,
+  };
 }
 
 export async function executeDirectErc20Transfer(params: {

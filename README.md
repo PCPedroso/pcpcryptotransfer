@@ -28,3 +28,13 @@ Toda alteração, novo recurso ou evento da aplicação **deve** estar coberto p
    `npm test`
 3. Run the app:
    `npm run dev`
+
+## Ambiente Firebase Isolado por Desenvolvedor (`.env`)
+
+Por padrão, o projeto lê `firebase-applet-config.json`. Para trabalhar em previews remotos (como AI Studio) ou com um projeto Firebase próprio sem sobrescrever o arquivo versionado no Git:
+
+1. Crie um arquivo `.env` na raiz (ignorado pelo `.gitignore`) copiando `.env.example`.
+2. Preencha as variáveis `VITE_FIREBASE_*` do seu projeto Firebase de desenvolvimento (mantendo `firebase-applet-config.json` intacto).
+3. No Firebase Console do seu projeto de dev, habilite o provedor **Google**, autorize os domínios de preview (`ais-dev-*` / `ais-pre-*`) e publique as regras de `firestore.rules`.
+
+Consulte o passo a passo completo e troubleshooting em [`docs/FIREBASE_DEV_SETUP.md`](docs/FIREBASE_DEV_SETUP.md).

@@ -2,22 +2,34 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bell,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   FileText,
   History,
   LayoutDashboard,
   Link2,
   LogOut,
+  Menu,
+  Moon,
+  MoreVertical,
   Receipt,
+  RefreshCw,
   Settings,
   Shield,
   SlidersHorizontal,
+  Sun,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
 import type { NetworkKey, TokenSymbol } from '../shared/networks.ts';
+import { getFxMarketStatus, type FxMarketStatus } from '../shared/marketHours.ts';
 import {
+  QUOTE_REFRESH_SECONDS,
+  TIER_CYCLE_META,
   shortenAddress,
+  shortenAddressCompact,
   type LimitUsageSummary,
   type QuoteSnapshot,
   type TierLevel,
@@ -52,26 +64,31 @@ import {
   saveThemePreferences,
   type ThemePreferences,
 } from './lib/theme.ts';
+import { getTierWalletIconClass } from './lib/tierStyles.ts';
 import {
   checkSilentLinkedWalletAccount,
   connectWalletProvider,
   getDetectedInjectedWallets,
   getSandboxAddresses,
+  readAllMainnetBalances,
   signMessageWithWallet,
   subscribeWalletDiscovery,
   type ConnectedWalletState,
+  type NetworkWalletBalances,
   type WalletProviderKind,
 } from './lib/wallet.ts';
 import { AdminPage } from './components/AdminPage.tsx';
 import { ChargesPage, type ChargeItem } from './components/ChargesPage.tsx';
 import { ConnectWalletModal } from './components/ConnectWalletModal.tsx';
 import { ContactsPage, type ContactItem } from './components/ContactsPage.tsx';
+import { DesktopSidebar } from './components/DesktopSidebar.tsx';
 import { GoogleLoginGate } from './components/GoogleLoginGate.tsx';
 import { HistoryPage, type TransferItem } from './components/HistoryPage.tsx';
 import { InvoicesPage, type FeeEntryItem, type InvoiceItem } from './components/InvoicesPage.tsx';
 import { LimitsPage } from './components/LimitsPage.tsx';
 import { LinksPage, type LinkItem } from './components/LinksPage.tsx';
 import { OverviewPage, type AppSection } from './components/OverviewPage.tsx';
+import { QuoteCountdownRing } from './components/QuoteCountdownRing.tsx';
 import { SendPage } from './components/SendPage.tsx';
 import { SettingsPage } from './components/SettingsPage.tsx';
 import { TopBar } from './components/TopBar.tsx';
@@ -82,6 +99,20 @@ interface TierPolicyRow {
   per_op_brl_cents: number;
   h24_brl_cents: number;
   d30_brl_cents: number;
+}
+
+interface RestoreLinkedResponse {
+  linked: boolean;
+  autoConnect: boolean;
+  restrictedByAdmin: boolean;
+  token?: string;
+  user?: UserProfile;
+  wallet?: {
+    address: `0x${string}`;
+    providerKind: WalletProviderKind;
+    providerLabel: string;
+    chainId: number;
+  };
 }
 
 type FullSection = AppSection | 'settings';
@@ -103,6 +134,27 @@ export default function App() {
   const [section, setSection] = useState<FullSection>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [connectModalOpen, setConnectModalOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('pcp_sidebar_collapsed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  function toggleSidebarCollapsed() {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        if (typeof window !== 'undefined') {
+          window.localStorage.setItem('pcp_sidebar_collapsed_v1', next ? '1' : '0');
+        }
+      } catch {
+        // ignora indisponibilidade de storage
+      }
+      return next;
+    });
+  }
 
   const [themePrefs, setThemePrefs] = useState<ThemePreferences>(() => {
     const initial = loadThemePreferences();
@@ -133,7 +185,10 @@ export default function App() {
   const [syncReady, setSyncReady] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [quote, setQuote] = useState<QuoteSnapshot | null>(null);
-  const [quoteCountdown, setQuoteCountdown] = useState(60);
+  const [quoteCountdown, setQuoteCountdown] = useState(QUOTE_REFRESH_SECONDS);
+  const [marketStatus, setMarketStatus] = useState<FxMarketStatus>(() => getFxMarketStatus());
+  const [walletBalances, setWalletBalances] = useState<NetworkWalletBalances[]>([]);
+  const [balancesLoading, setBalancesLoading] = useState(false);
 
   const syncedContactFingerprintsRef = useRef<Map<string, string>>(new Map());
   const syncedTransferFingerprintsRef = useRef<Map<string, string>>(new Map());
@@ -157,6 +212,8 @@ export default function App() {
     Array<{ id: string; title: string; body: string; read_at: string | null; created_at: string }>
   >([]);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
+  const [mobileNotifExpanded, setMobileNotifExpanded] = useState(false);
 
   const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(null);
   const [pendingChargePublicId, setPendingChargePublicId] = useState<string | null>(null);
@@ -371,6 +428,9 @@ export default function App() {
             nonce: challenge.nonce,
             isSandbox: connected.isSandbox,
             displayLabel: connected.isSandbox ? connected.providerLabel : undefined,
+            providerKind: connected.providerKind,
+            providerLabel: connected.providerLabel,
+            chainId: connected.chainId,
           },
         });
 
@@ -406,9 +466,45 @@ export default function App() {
 
         const existingSession = getSessionToken();
         const existingAdmin = getAdminToken();
-        if (existingSession) {
-          setRestoringSession(true);
-        }
+        setRestoringSession(true);
+
+        const buildRestoredWallet = async (
+          restoredUser: UserProfile,
+          meta: {
+            providerKind: WalletProviderKind;
+            providerLabel: string;
+            chainId: number;
+          }
+        ): Promise<ConnectedWalletState> => {
+          let providerKind: WalletProviderKind = meta.providerKind;
+          if (restoredUser.isSandbox) {
+            const { addressA } = await getSandboxAddresses();
+            providerKind =
+              restoredUser.primaryAddress.toLowerCase() === addressA.toLowerCase()
+                ? 'sandbox-a'
+                : 'sandbox-b';
+          }
+          const detected = !restoredUser.isSandbox ? getDetectedInjectedWallets() : null;
+          const injectedKind =
+            providerKind === 'metamask' ||
+            providerKind === 'rabby' ||
+            providerKind === 'coinbase' ||
+            providerKind === 'other'
+              ? providerKind
+              : 'other';
+          return {
+            address: restoredUser.primaryAddress as `0x${string}`,
+            chainId: meta.chainId || 8453,
+            providerKind,
+            providerLabel: restoredUser.isSandbox
+              ? restoredUser.displayLabel
+              : meta.providerLabel || 'Carteira conectada',
+            isSandbox: restoredUser.isSandbox,
+            provider: detected
+              ? (detected[injectedKind] ?? detected.other ?? undefined)
+              : undefined,
+          };
+        };
 
         void (async () => {
           try {
@@ -430,34 +526,11 @@ export default function App() {
                   includeAdminToken: true,
                 });
                 const restoredUser = meRes.user;
-                let providerKind: WalletProviderKind = savedWallet?.providerKind ?? 'metamask';
-                if (restoredUser.isSandbox) {
-                  const { addressA } = await getSandboxAddresses();
-                  providerKind =
-                    restoredUser.primaryAddress.toLowerCase() === addressA.toLowerCase()
-                      ? 'sandbox-a'
-                      : 'sandbox-b';
-                }
-                const detected = !restoredUser.isSandbox ? getDetectedInjectedWallets() : null;
-                const injectedKind =
-                  providerKind === 'metamask' ||
-                  providerKind === 'rabby' ||
-                  providerKind === 'coinbase' ||
-                  providerKind === 'other'
-                    ? providerKind
-                    : 'other';
-                const restoredWallet: ConnectedWalletState = {
-                  address: restoredUser.primaryAddress as `0x${string}`,
+                const restoredWallet = await buildRestoredWallet(restoredUser, {
+                  providerKind: savedWallet?.providerKind ?? 'metamask',
+                  providerLabel: savedWallet?.providerLabel ?? 'Carteira conectada',
                   chainId: savedWallet?.chainId ?? 8453,
-                  providerKind,
-                  providerLabel: restoredUser.isSandbox
-                    ? restoredUser.displayLabel
-                    : savedWallet?.providerLabel ?? 'Carteira conectada',
-                  isSandbox: restoredUser.isSandbox,
-                  provider: detected
-                    ? (detected[injectedKind] ?? detected.other ?? undefined)
-                    : undefined,
-                };
+                });
                 setLinkedWalletDetected(true);
                 await handleAuthenticatedRef.current(restoredWallet, restoredUser, nextUser, {
                   skipWalletSave: Boolean(
@@ -469,6 +542,66 @@ export default function App() {
               } catch {
                 setSessionToken(null);
               }
+            }
+
+            const restoreRes = await apiRequest<RestoreLinkedResponse>('/auth/restore-linked', {
+              method: 'POST',
+              includeAdminToken: true,
+            }).catch(() => null);
+
+            if (restoreRes?.linked && restoreRes.wallet) {
+              const serverLinked: LinkedWalletRecord = {
+                ownerUid: nextUser.uid,
+                address: restoreRes.wallet.address,
+                providerKind: restoreRes.wallet.providerKind,
+                providerLabel: restoreRes.wallet.providerLabel,
+                chainId: restoreRes.wallet.chainId,
+              };
+              if (
+                !savedWallet ||
+                savedWallet.address.toLowerCase() !== serverLinked.address.toLowerCase()
+              ) {
+                setLinkedWallet(serverLinked);
+              }
+
+              if (!restoreRes.autoConnect) {
+                autoReconnectAttemptedRef.current = true;
+                const check = await checkSilentLinkedWalletAccount(
+                  serverLinked.providerKind,
+                  serverLinked.address
+                );
+                setLinkedWalletDetected(check.addressMatch);
+                return;
+              }
+
+              if (restoreRes.token && restoreRes.user && !restoreRes.restrictedByAdmin) {
+                setSessionToken(restoreRes.token);
+                const restoredWallet = await buildRestoredWallet(
+                  restoreRes.user,
+                  restoreRes.wallet
+                );
+                setLinkedWalletDetected(true);
+                await handleAuthenticatedRef.current(
+                  restoredWallet,
+                  restoreRes.user,
+                  nextUser,
+                  {
+                    skipWalletSave: Boolean(
+                      savedWallet &&
+                        savedWallet.address.toLowerCase() ===
+                          restoreRes.user.primaryAddress.toLowerCase()
+                    ),
+                  }
+                );
+                return;
+              }
+
+              const check = await checkSilentLinkedWalletAccount(
+                serverLinked.providerKind,
+                serverLinked.address
+              );
+              setLinkedWalletDetected(check.addressMatch);
+              return;
             }
 
             if (!savedWallet) {
@@ -597,7 +730,7 @@ export default function App() {
     try {
       const res = await apiRequest<{ quote: QuoteSnapshot }>(`/quotes/current${force ? '?force=1' : ''}`);
       setQuote(res.quote);
-      setQuoteCountdown(res.quote.nextRefreshSeconds);
+      setQuoteCountdown(res.quote.nextRefreshSeconds || QUOTE_REFRESH_SECONDS);
     } catch {
       // ignora erro transitório de rede
     }
@@ -606,15 +739,63 @@ export default function App() {
   useEffect(() => {
     if (!firebaseUser) return;
     void loadQuote();
+
+    const syncMarketStatus = () => {
+      const next = getFxMarketStatus();
+      setMarketStatus((prev) =>
+        prev.isOpen === next.isOpen &&
+        prev.statusLabel === next.statusLabel &&
+        prev.nextOpenLabel === next.nextOpenLabel
+          ? prev
+          : next
+      );
+    };
+
+    syncMarketStatus();
+    const statusTimer = setInterval(syncMarketStatus, 15_000);
+    return () => clearInterval(statusTimer);
+  }, [firebaseUser, loadQuote]);
+
+  useEffect(() => {
+    if (!firebaseUser || !marketStatus.isOpen) return;
+    void loadQuote();
     const poll = setInterval(() => void loadQuote(), 30_000);
     const tick = setInterval(() => {
-      setQuoteCountdown((prev) => (prev > 1 ? prev - 1 : 60));
+      const currentStatus = getFxMarketStatus();
+      if (!currentStatus.isOpen) {
+        setMarketStatus(currentStatus);
+        return;
+      }
+      setQuoteCountdown((prev) => (prev > 1 ? prev - 1 : QUOTE_REFRESH_SECONDS));
     }, 1000);
     return () => {
       clearInterval(poll);
       clearInterval(tick);
     };
-  }, [firebaseUser, loadQuote]);
+  }, [firebaseUser, marketStatus.isOpen, loadQuote]);
+
+  const refreshWalletBalances = useCallback(async (targetWallet?: ConnectedWalletState | null) => {
+    const activeWallet = targetWallet ?? wallet;
+    if (!activeWallet) {
+      setWalletBalances([]);
+      return;
+    }
+    setBalancesLoading(true);
+    try {
+      const next = await readAllMainnetBalances(activeWallet);
+      setWalletBalances(next);
+    } finally {
+      setBalancesLoading(false);
+    }
+  }, [wallet]);
+
+  useEffect(() => {
+    if (!wallet || !user) {
+      setWalletBalances([]);
+      return;
+    }
+    void refreshWalletBalances(wallet);
+  }, [wallet, user, refreshWalletBalances]);
 
   useEffect(() => {
     if (!user || !syncReady) return;
@@ -626,6 +807,7 @@ export default function App() {
 
   function handleDisconnect() {
     autoReconnectAttemptedRef.current = true;
+    void apiRequest('/auth/disconnect-wallet', { method: 'POST' }).catch(() => {});
     void apiRequest('/auth/logout', { method: 'POST' }).catch(() => {});
     setSessionToken(null);
     setSyncReady(false);
@@ -654,6 +836,7 @@ export default function App() {
   async function handleUnlinkWallet() {
     if (!firebaseUser) return;
     await unlinkLinkedWallet(firebaseUser.uid);
+    await apiRequest('/auth/linked-wallet', { method: 'DELETE' }).catch(() => {});
     setLinkedWallet(null);
     setLinkedWalletDetected(false);
     setReconnectError(null);
@@ -694,6 +877,12 @@ export default function App() {
     { id: 'admin', label: 'Administração', icon: Settings },
   ];
 
+  const primaryNavIds: FullSection[] = ['overview', 'send', 'charges', 'invoices'];
+  const secondaryNavIds: FullSection[] = ['links', 'contacts', 'limits', 'history', 'settings', 'admin'];
+  const primaryNavItems = navItems.filter((item) => primaryNavIds.includes(item.id));
+  const secondaryNavItems = navItems.filter((item) => secondaryNavIds.includes(item.id));
+  const isMoreSectionActive = secondaryNavIds.includes(section);
+
   const quoteTime = quote ? new Date(quote.createdAt).toLocaleTimeString('pt-BR') : '--:--:--';
 
   if (!authReady) {
@@ -717,86 +906,83 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--app-bg)] text-[var(--app-text)] flex transition-colors">
-      {/* Sidebar Desktop */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-[var(--app-border)] lg:bg-[var(--app-surface)]">
-        <div className="flex h-16 items-center px-6 border-b border-[var(--app-border)]">
-          <span className="font-display text-lg font-bold tracking-tight text-[var(--app-text)]">PCP Crypto Transfer</span>
-        </div>
+    <div className="min-h-screen bg-[var(--app-bg)] text-[var(--app-text)] flex flex-col lg:flex-row transition-colors">
+      {/* Sidebar Desktop recolhível */}
+      <DesktopSidebar
+        primaryItems={primaryNavItems}
+        secondaryItems={secondaryNavItems}
+        activeSection={section}
+        collapsed={sidebarCollapsed}
+        hasAuthenticatedWallet={Boolean(wallet && user)}
+        pendingChargesCount={pendingChargesCount}
+        onSelectSection={(id) => handleSelectSection(id as FullSection)}
+        onToggleCollapse={toggleSidebarCollapsed}
+      />
 
-        <nav className="flex-1 space-y-1 px-3 py-4">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = section === item.id;
-            const requiresWallet = item.id !== 'settings' && item.id !== 'admin';
-            const locked = requiresWallet && (!wallet || !user);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleSelectSection(item.id)}
-                className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-[var(--app-accent-soft)] text-[var(--app-accent-fg)]'
-                    : 'text-[var(--app-text-muted)] hover:bg-[var(--app-surface-alt)] hover:text-[var(--app-text)]'
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <Icon className={`h-4 w-4 ${active ? 'text-[var(--app-accent-fg)]' : 'text-[var(--app-text-muted)]'}`} />
-                  {item.label}
-                </span>
-                {item.id === 'charges' && pendingChargesCount > 0 ? (
-                  <span className="font-mono text-xs font-semibold text-[var(--app-accent-fg)] tabular-nums">
-                    {pendingChargesCount}
-                  </span>
-                ) : locked ? (
-                  <span className="text-[10px] font-medium text-[var(--app-text-muted)] opacity-75">
-                    SIWE
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="border-t border-[var(--app-border)] p-4 text-[11px] leading-relaxed text-[var(--app-text-muted)]">
-          Não custodial · Rede pública rastreável (sem anonimato) · Cotação apenas referência.
-        </div>
-      </aside>
-
-      {/* Mobile Drawer */}
+      {/* Mobile "Mais" Drawer / Bottom Sheet */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
-          <div className="fixed inset-0 bg-slate-950/50" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="relative z-50 flex w-64 flex-col bg-[var(--app-surface)] border-r border-[var(--app-border)]">
-            <div className="flex h-16 items-center justify-between px-5 border-b border-[var(--app-border)]">
-              <span className="font-display text-lg font-bold text-[var(--app-text)]">PCP Crypto Transfer</span>
-              <button type="button" onClick={() => setMobileMenuOpen(false)} className="text-[var(--app-text-muted)]">
+        <div
+          className="fixed inset-0 z-40 flex items-end bg-slate-950/50 backdrop-blur-[2px] lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            className="w-full rounded-t-2xl border-t border-[var(--app-border)] bg-[var(--app-surface)] p-5 pb-7 flex flex-col gap-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-10 h-1 rounded-full bg-[var(--app-border)] mx-auto" />
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-display text-base font-semibold text-[var(--app-text)]">Mais opções</h2>
+              <button
+                type="button"
+                aria-label="Fechar menu"
+                onClick={() => setMobileMenuOpen(false)}
+                className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg border border-[var(--app-border)] text-[var(--app-text-muted)] hover:bg-[var(--app-surface-alt)] cursor-pointer"
+              >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <nav className="flex-1 space-y-1 px-3 py-4">
-              {navItems.map((item) => {
+
+            <div className="grid grid-cols-2 gap-2.5">
+              {secondaryNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = section === item.id;
+                const shortLabel =
+                  item.id === 'limits' ? 'Limites' : item.label;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => handleSelectSection(item.id)}
-                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+                    className={`min-h-[44px] px-3 py-2 rounded-lg border flex items-center gap-2.5 text-sm font-medium transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[var(--app-accent-soft)] text-[var(--app-accent-fg)]'
-                        : 'text-[var(--app-text-muted)]'
+                        ? 'border-[var(--app-accent)] bg-[var(--app-accent-soft)] text-[var(--app-accent-fg)]'
+                        : 'border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-text)] hover:bg-[var(--app-surface-alt)]'
                     }`}
                   >
-                    <Icon className="h-4 w-4" />
-                    {item.label}
+                    <Icon className="h-4 w-4 text-[var(--app-accent-fg)] shrink-0" />
+                    <span className="truncate">{shortLabel}</span>
                   </button>
                 );
               })}
-            </nav>
-          </aside>
+            </div>
+
+            <div className="pt-2 border-t border-[var(--app-border)] flex items-center justify-between gap-3 text-xs">
+              <span className="truncate text-[var(--app-text-muted)]">
+                {firebaseUser.displayName || firebaseUser.email}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  void handleGoogleLogout();
+                }}
+                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg border border-[var(--app-border)] text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] cursor-pointer shrink-0"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sair
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -809,11 +995,56 @@ export default function App() {
           quote={quote}
           quoteCountdown={quoteCountdown}
           quoteTimeLabel={quoteTime}
+          marketStatus={marketStatus}
           onRefreshQuote={() => void loadQuote(true)}
           activeThemeMode={themePrefs.activeMode}
           onToggleThemeMode={toggleQuickThemeMode}
           rightActions={
             <>
+              {/* Botão único da carteira (cor conforme nível quando conectado, sem cor quando desconectado) */}
+              {wallet && user ? (
+                <button
+                  type="button"
+                  onClick={() => setConnectModalOpen(true)}
+                  title={`Carteira conectada: ${user.primaryAddress} · ${TIER_CYCLE_META[user.tier].label}`}
+                  aria-label={`Carteira conectada ${shortenAddressCompact(user.primaryAddress)} (${TIER_CYCLE_META[user.tier].label})`}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] px-2.5 sm:px-3 py-1.5 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface)] whitespace-nowrap cursor-pointer"
+                >
+                  <Wallet
+                    className={`h-4 w-4 shrink-0 ${getTierWalletIconClass(user.tier)}`}
+                    aria-hidden="true"
+                  />
+                  <span className="font-mono tabular-nums">{shortenAddressCompact(user.primaryAddress)}</span>
+                </button>
+              ) : linkedWallet && !linkedWalletRestrictedByAdmin ? (
+                <button
+                  type="button"
+                  disabled={reconnectingLinked}
+                  onClick={() => setConnectModalOpen(true)}
+                  title={`Carteira desconectada (${linkedWallet.providerLabel} · ${linkedWallet.address}) · Reconectar ou gerenciar`}
+                  aria-label={`Carteira desconectada ${shortenAddressCompact(linkedWallet.address)}`}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 sm:px-3 py-1.5 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Wallet className="h-4 w-4 text-[var(--app-text-muted)] shrink-0" aria-hidden="true" />
+                  <span className="font-mono tabular-nums">
+                    {reconnectingLinked
+                      ? 'Assinando...'
+                      : shortenAddressCompact(linkedWallet.address)}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConnectModalOpen(true)}
+                  title="Conectar carteira Web3"
+                  aria-label="Conectar carteira Web3"
+                  className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 sm:px-3 py-1.5 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Wallet className="h-4 w-4 text-[var(--app-text-muted)] shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">Conectar</span>
+                </button>
+              )}
+
               {/* Notificações in-app */}
               {user && (
                 <div className="relative">
@@ -827,21 +1058,19 @@ export default function App() {
                         );
                       }
                     }}
-                    className="relative rounded-lg border border-[var(--app-border)] p-2 text-[var(--app-text-muted)] hover:bg-[var(--app-surface-alt)]"
+                    className="relative inline-flex items-center justify-center min-w-[44px] min-h-[44px] lg:min-w-[36px] lg:min-h-[36px] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] cursor-pointer"
                     aria-label="Notificações"
                   >
                     <Bell className="h-4 w-4" />
                     {unreadNotifCount > 0 && (
-                      <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--app-accent)] text-[10px] font-bold text-white">
-                        {unreadNotifCount}
-                      </span>
+                      <span className="absolute top-1.5 right-1.5 flex h-2 w-2 rounded-full bg-[var(--app-accent)]" />
                     )}
                   </button>
                   {notifOpen && (
                     <div className="absolute right-0 mt-2 w-80 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-4 shadow-lg z-30">
                       <div className="flex items-center justify-between border-b border-[var(--app-border)] pb-2 text-xs font-semibold text-[var(--app-text)]">
                         <span>Notificações no app</span>
-                        <button type="button" onClick={() => setNotifOpen(false)} className="text-[var(--app-text-muted)]">
+                        <button type="button" onClick={() => setNotifOpen(false)} className="text-[var(--app-text-muted)] cursor-pointer">
                           <X className="h-3.5 w-3.5" />
                         </button>
                       </div>
@@ -862,161 +1091,306 @@ export default function App() {
                 </div>
               )}
 
-              {/* Botão principal da carteira */}
-              {wallet && user ? (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setConnectModalOpen(true)}
-                    className="inline-flex items-center gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] whitespace-nowrap"
-                  >
-                    <Wallet className="h-3.5 w-3.5 text-[var(--app-accent-fg)]" />
-                    <span className="font-mono">{shortenAddress(user.primaryAddress)}</span>
-                    <span className="text-[var(--app-text-muted)]">·</span>
-                    <span>{user.tier}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDisconnect}
-                    className="rounded-lg border border-[var(--app-border)] p-2 text-[var(--app-text-muted)] hover:bg-[var(--app-surface-alt)] hover:text-[var(--app-text)]"
-                    title="Desconectar sessão da carteira"
-                  >
-                    <Wallet className="h-4 w-4" />
-                  </button>
-                </div>
-              ) : linkedWallet && !linkedWalletRestrictedByAdmin ? (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={reconnectingLinked}
-                    onClick={() => void handleReconnectLinkedWallet(linkedWallet)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--app-accent)] px-3 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50 whitespace-nowrap shrink-0"
-                    title={`Reconectar ${linkedWallet.providerLabel} (${linkedWallet.address})`}
-                  >
-                    <Wallet className="h-3.5 w-3.5 shrink-0" />
-                    <span>
-                      {reconnectingLinked
-                        ? 'Assinando...'
-                        : `Reconectar · ${shortenAddress(linkedWallet.address)}`}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConnectModalOpen(true)}
-                    className="hidden sm:inline-flex rounded-lg border border-[var(--app-border)] px-2.5 py-2 text-xs font-medium text-[var(--app-text-muted)] hover:bg-[var(--app-surface-alt)] hover:text-[var(--app-text)] whitespace-nowrap"
-                  >
-                    Opções
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConnectModalOpen(true)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[var(--app-accent)] px-3.5 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)] whitespace-nowrap shrink-0"
-                >
-                  <Wallet className="h-3.5 w-3.5" />
-                  Conectar carteira
-                </button>
-              )}
-
-              {/* Conta Google autenticada + sair */}
-              <div className="flex items-center gap-2 pl-2 border-l border-[var(--app-border)]">
+              {/* Conta Google autenticada (somente foto) + sair (somente ícone) */}
+              <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-[var(--app-border)]">
                 <div
-                  className="hidden xl:flex items-center gap-2 text-xs text-[var(--app-text-muted)] max-w-[140px] truncate"
-                  title={firebaseUser.email || ''}
+                  className="flex items-center"
+                  title={[firebaseUser.displayName, firebaseUser.email].filter(Boolean).join(' · ') || 'Conta Google'}
                 >
                   {firebaseUser.photoURL ? (
                     <img
                       src={firebaseUser.photoURL}
                       alt={firebaseUser.displayName || 'Conta Google'}
                       referrerPolicy="no-referrer"
-                      className="h-6 w-6 rounded-full border border-[var(--app-border)] object-cover shrink-0"
+                      className="h-8 w-8 rounded-full border border-[var(--app-border)] object-cover shrink-0"
                     />
                   ) : (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--app-accent-soft)] text-[11px] font-semibold text-[var(--app-accent-fg)] shrink-0">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--app-accent-soft)] text-xs font-semibold text-[var(--app-accent-fg)] shrink-0">
                       {(firebaseUser.displayName || firebaseUser.email || 'G')[0].toUpperCase()}
                     </span>
                   )}
-                  <span className="truncate font-medium text-[var(--app-text)]">
-                    {firebaseUser.displayName || firebaseUser.email}
-                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => void handleGoogleLogout()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] px-2.5 py-2 text-xs font-medium text-[var(--app-text-muted)] hover:bg-[var(--app-surface-alt)] hover:text-[var(--app-text)] whitespace-nowrap"
+                  className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] rounded-lg border border-[var(--app-border)] text-[var(--app-text-muted)] hover:bg-[var(--app-surface-alt)] hover:text-[var(--app-text)] cursor-pointer"
                   title="Sair da conta Google"
+                  aria-label="Sair da conta Google"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span className="hidden md:inline">Sair</span>
+                  <LogOut className="h-4 w-4" />
                 </button>
               </div>
             </>
           }
+          mobileActions={
+            <div className="relative flex items-center">
+              <button
+                type="button"
+                aria-label="Abrir menu de ações"
+                aria-expanded={mobileActionsOpen}
+                onClick={() => setMobileActionsOpen((v) => !v)}
+                className="relative inline-flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2 rounded-lg text-[var(--app-text-muted)] hover:bg-[var(--app-surface-alt)] hover:text-[var(--app-text)] cursor-pointer"
+              >
+                <MoreVertical className="h-5 w-5" />
+                {unreadNotifCount > 0 && (
+                  <span className="absolute top-2.5 right-2.5 flex h-2 w-2 rounded-full bg-[var(--app-accent)]" />
+                )}
+              </button>
+
+              {mobileActionsOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30 bg-slate-950/20 lg:hidden"
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      setMobileNotifExpanded(false);
+                    }}
+                  />
+                  <div className="absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-2 shadow-xl z-40">
+                    {/* Usuário Google */}
+                    <div className="flex items-center gap-2.5 border-b border-[var(--app-border)] px-2.5 py-2 mb-1.5">
+                      {firebaseUser.photoURL ? (
+                        <img
+                          src={firebaseUser.photoURL}
+                          alt={firebaseUser.displayName || 'Conta Google'}
+                          referrerPolicy="no-referrer"
+                          className="h-8 w-8 rounded-full border border-[var(--app-border)] object-cover shrink-0"
+                        />
+                      ) : (
+                        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--app-accent-soft)] text-xs font-semibold text-[var(--app-accent-fg)] shrink-0">
+                          {(firebaseUser.displayName || firebaseUser.email || 'G')[0].toUpperCase()}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-[var(--app-text)]">
+                          {firebaseUser.displayName || 'Conta Google'}
+                        </div>
+                        {firebaseUser.email && (
+                          <div className="truncate text-[11px] text-[var(--app-text-muted)]">
+                            {firebaseUser.email}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Cotação USD/BRL */}
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] px-2.5 py-2 mb-1.5 tabular-nums">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <QuoteCountdownRing
+                          secondsRemaining={quoteCountdown}
+                          totalSeconds={QUOTE_REFRESH_SECONDS}
+                          quoteTimeLabel={quoteTime}
+                          paused={!marketStatus.isOpen}
+                          pausedReason={
+                            !marketStatus.isOpen
+                              ? `${marketStatus.statusLabel} (${marketStatus.windowLabel}) · Retoma ${marketStatus.nextOpenLabel}`
+                              : undefined
+                          }
+                        />
+                        <span className="font-mono text-xs font-medium text-[var(--app-text)] truncate">
+                          1 USD = R$ {quote ? quote.usdBrl.toFixed(2).replace('.', ',') : '—'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void loadQuote(true)}
+                        aria-label="Atualizar cotação"
+                        title="Atualizar cotação"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-md text-[var(--app-text-muted)] hover:bg-[var(--app-surface)] hover:text-[var(--app-text)] cursor-pointer shrink-0"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Carteira Web3 */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileActionsOpen(false);
+                        setMobileNotifExpanded(false);
+                        setConnectModalOpen(true);
+                      }}
+                      className="flex w-full items-center justify-between gap-2.5 min-h-[44px] rounded-lg px-2.5 py-2 text-left hover:bg-[var(--app-surface-alt)] cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Wallet
+                          className={`h-4 w-4 shrink-0 ${
+                            wallet && user
+                              ? getTierWalletIconClass(user.tier)
+                              : 'text-[var(--app-text-muted)]'
+                          }`}
+                        />
+                        <span className="min-w-0">
+                          <span className="block truncate font-mono text-xs font-medium text-[var(--app-text)]">
+                            {wallet && user
+                              ? shortenAddressCompact(user.primaryAddress)
+                              : linkedWallet && !linkedWalletRestrictedByAdmin
+                                ? shortenAddressCompact(linkedWallet.address)
+                                : 'Conectar carteira'}
+                          </span>
+                          <span className="block truncate text-[11px] text-[var(--app-text-muted)]">
+                            {wallet && user
+                              ? `Conectada · ${TIER_CYCLE_META[user.tier].label}`
+                              : linkedWallet && !linkedWalletRestrictedByAdmin
+                                ? 'Desconectada · Toque para reconectar'
+                                : 'Autenticação SIWE'}
+                          </span>
+                        </span>
+                      </span>
+                    </button>
+
+                    {/* Alternar Tema */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleQuickThemeMode();
+                        setMobileActionsOpen(false);
+                        setMobileNotifExpanded(false);
+                      }}
+                      className="flex w-full items-center gap-2.5 min-h-[44px] rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] cursor-pointer"
+                    >
+                      {themePrefs.activeMode === 'light' ? (
+                        <Moon className="h-4 w-4 text-[var(--app-text-muted)] shrink-0" />
+                      ) : (
+                        <Sun className="h-4 w-4 text-amber-400 shrink-0" />
+                      )}
+                      <span>
+                        {themePrefs.activeMode === 'light'
+                          ? 'Mudar para Modo Escuro'
+                          : 'Mudar para Modo Claro'}
+                      </span>
+                    </button>
+
+                    {/* Notificações */}
+                    {user && (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !mobileNotifExpanded;
+                            setMobileNotifExpanded(next);
+                            if (next && unreadNotifCount > 0) {
+                              void apiRequest('/notifications/read', { method: 'POST' }).then(() =>
+                                void loadUserWorkspace()
+                              );
+                            }
+                          }}
+                          className="flex w-full items-center justify-between gap-2.5 min-h-[44px] rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Bell className="h-4 w-4 text-[var(--app-text-muted)] shrink-0" />
+                            <span>Notificações</span>
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            {unreadNotifCount > 0 && (
+                              <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-md bg-[var(--app-accent-soft)] font-mono text-[11px] font-semibold text-[var(--app-accent-fg)]">
+                                {unreadNotifCount}
+                              </span>
+                            )}
+                            {mobileNotifExpanded ? (
+                              <ChevronUp className="h-3.5 w-3.5 text-[var(--app-text-muted)]" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5 text-[var(--app-text-muted)]" />
+                            )}
+                          </span>
+                        </button>
+                        {mobileNotifExpanded && (
+                          <div className="mt-1 max-h-44 space-y-2 overflow-y-auto rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] p-2.5 text-xs">
+                            {notifications.length === 0 ? (
+                              <p className="py-2 text-center text-[var(--app-text-muted)]">
+                                Nenhuma notificação.
+                              </p>
+                            ) : (
+                              notifications.map((n) => (
+                                <div key={n.id} className="border-b border-[var(--app-border)] pb-1.5 last:border-b-0 last:pb-0">
+                                  <div className="font-medium text-[var(--app-text)]">{n.title}</div>
+                                  <div className="text-[var(--app-text-muted)]">{n.body}</div>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Sair da conta Google */}
+                    <div className="mt-1 border-t border-[var(--app-border)] pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileActionsOpen(false);
+                          setMobileNotifExpanded(false);
+                          void handleGoogleLogout();
+                        }}
+                        className="flex w-full items-center gap-2.5 min-h-[44px] rounded-lg px-2.5 py-2 text-left text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                      >
+                        <LogOut className="h-4 w-4 shrink-0" />
+                        <span>Sair da conta Google</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          }
         />
 
         {/* Conteúdo */}
-        <main className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
+        <main className="flex-1 px-4 lg:px-8 py-6 pb-24 lg:pb-10 max-w-[1160px] w-full mx-auto">
           {section === 'settings' ? (
             <SettingsPage preferences={themePrefs} onUpdatePreferences={updateThemePrefs} />
           ) : section === 'admin' ? (
             <AdminPage />
+          ) : restoringSession ? (
+            <div className="mx-auto max-w-md rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 text-center space-y-2">
+              <div className="text-sm font-medium text-[var(--app-text)]">Restaurando conexão da carteira...</div>
+              <p className="text-xs text-[var(--app-text-muted)]">
+                Verificando o vínculo seguro com sua conta Google.
+              </p>
+            </div>
           ) : !wallet || !user ? (
-            <div className="mx-auto max-w-2xl rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-8 space-y-6">
-              <div>
-                <h2 className="text-2xl font-semibold text-[var(--app-text)] text-balance">
+            <div className="mx-auto max-w-lg rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 sm:p-8 flex flex-col gap-5">
+              <header className="flex flex-col gap-2">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--app-accent-soft)] text-[var(--app-accent-fg)] text-xs font-medium self-start">
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Conta Google autenticada</span>
+                </div>
+                <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--app-text)] text-balance">
                   {section !== 'overview'
                     ? `Confirme sua carteira para abrir ${SECTION_LABELS[section]}`
-                    : 'Envio e cobrança de stablecoins em R$, direto da sua carteira.'}
+                    : linkedWallet
+                      ? 'Carteira vinculada aguardando assinatura SIWE'
+                      : 'Envio e cobrança de stablecoins em R$, direto da sua carteira.'}
                 </h2>
-                <p className="mt-2 text-sm text-[var(--app-text-muted)] leading-relaxed">
+                <p className="text-sm text-[var(--app-text-muted)] leading-relaxed text-pretty">
                   {linkedWalletRestrictedByAdmin
                     ? 'A carteira Sandbox vinculada anteriormente está disponível apenas para sessões administrativas neste momento. Conecte uma carteira Web3 real ou entre na aba Administração para liberar o Sandbox.'
                     : linkedWallet
-                      ? `Sua carteira ${linkedWallet.providerLabel} está vinculada à conta Google, mas a sessão SIWE (EIP-4361) precisa ser confirmada após cada novo login ou atualização do servidor para liberar ${SECTION_LABELS[section]} e demais menus.`
+                      ? `Sua carteira ${linkedWallet.providerLabel} está vinculada à conta Google. Assine a mensagem criptográfica SIWE (sem taxa de gás) para retomar o acesso.`
                       : 'Conecte sua carteira via assinatura SIWE (EIP-4361) para cadastrar contatos, enviar USDC e USDT nas principais redes L2 e cobrar pessoas com quem você tenha vínculo mútuo.'}
                 </p>
-              </div>
+              </header>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 border-y border-[var(--app-border)] py-5 text-xs text-[var(--app-text-muted)]">
-                <div>
-                  <div className="font-semibold text-[var(--app-text)]">Sem custódia</div>
-                  <p className="mt-1">Você assina cada transferência na carteira. Nunca pedimos chaves ou seed phrases.</p>
-                </div>
-                <div>
-                  <div className="font-semibold text-[var(--app-text)]">Taxa em fatura</div>
-                  <p className="mt-1">0,50% no envio e 1,00% na cobrança (paga por quem cobra), acumulada em fatura periódica.</p>
-                </div>
-                <div>
-                  <div className="font-semibold text-[var(--app-text)]">Privacidade realista</div>
-                  <p className="mt-1">Vínculos e apelidos ficam criptografados fora da chain. Blockchain pública é rastreável.</p>
-                </div>
-              </div>
-
-              {linkedWallet && (
-                <div className="rounded-xl border border-[var(--app-accent)]/40 bg-[var(--app-accent-soft)] p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-semibold text-[var(--app-accent-fg)]">
+              {linkedWallet ? (
+                <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] p-4 flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <span className="text-xs text-[var(--app-text-muted)]">
                         {linkedWalletRestrictedByAdmin
-                          ? 'Conta Sandbox vinculada (restrita a administradores)'
-                          : 'Carteira vinculada (aguardando assinatura SIWE)'}
-                      </div>
-                      <div className="mt-0.5 text-sm font-semibold text-[var(--app-text)]">
-                        {linkedWallet.providerLabel} ·{' '}
-                        <span className="font-mono">{shortenAddress(linkedWallet.address)}</span>
-                      </div>
-                      <div className="mt-0.5 break-all font-mono text-[11px] text-[var(--app-text-muted)]">
-                        {linkedWallet.address}
-                      </div>
+                          ? 'Conta Sandbox vinculada (restrita a admins)'
+                          : `Carteira vinculada (${linkedWallet.providerLabel})`}
+                      </span>
+                      <span className="font-mono text-base font-medium text-[var(--app-text)] tabular-nums">
+                        {shortenAddress(linkedWallet.address)}
+                      </span>
                     </div>
                     {linkedWalletRestrictedByAdmin ? (
-                      <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
-                        Requer login admin
+                      <span className="text-xs font-medium px-2.5 py-1 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 shrink-0">
+                        Requer admin
                       </span>
                     ) : linkedWalletDetected ? (
-                      <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                        Autorizada no navegador
+                      <span className="text-xs font-medium px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 shrink-0">
+                        Detectada
                       </span>
                     ) : null}
                   </div>
@@ -1025,13 +1399,13 @@ export default function App() {
                     <p className="text-xs font-medium text-red-600 dark:text-red-400">{reconnectError}</p>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex flex-col gap-2.5 pt-1">
                     {linkedWalletRestrictedByAdmin ? (
                       <>
                         <button
                           type="button"
                           onClick={() => setConnectModalOpen(true)}
-                          className="inline-flex items-center gap-2 rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)]"
+                          className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] cursor-pointer"
                         >
                           <Wallet className="h-4 w-4" />
                           Conectar carteira real
@@ -1039,7 +1413,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setSection('admin')}
-                          className="inline-flex items-center gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-2.5 text-sm font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)]"
+                          className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-2.5 text-sm font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] cursor-pointer"
                         >
                           Ir para Administração
                         </button>
@@ -1050,7 +1424,7 @@ export default function App() {
                           type="button"
                           disabled={reconnectingLinked}
                           onClick={() => void handleReconnectLinkedWallet(linkedWallet)}
-                          className="inline-flex items-center gap-2 rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50"
+                          className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50 cursor-pointer"
                         >
                           <Wallet className="h-4 w-4" />
                           {reconnectingLinked
@@ -1061,7 +1435,7 @@ export default function App() {
                           type="button"
                           disabled={reconnectingLinked}
                           onClick={() => setConnectModalOpen(true)}
-                          className="inline-flex items-center gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-2.5 text-sm font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)]"
+                          className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-2.5 text-sm font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] cursor-pointer"
                         >
                           Trocar carteira
                         </button>
@@ -1071,26 +1445,42 @@ export default function App() {
                       type="button"
                       disabled={reconnectingLinked}
                       onClick={() => void handleUnlinkWallet()}
-                      className="inline-flex items-center rounded-lg border border-[var(--app-border)] px-3.5 py-2.5 text-xs font-medium text-[var(--app-text-muted)] hover:bg-[var(--app-surface)] hover:text-[var(--app-text)]"
+                      className="w-full min-h-[40px] rounded-lg text-xs font-medium text-[var(--app-text-muted)] hover:text-red-600 dark:hover:text-red-400 hover:underline cursor-pointer"
                     >
                       Desvincular da conta
                     </button>
                   </div>
                 </div>
-              )}
-
-              {!linkedWallet && (
-                <div className="flex flex-wrap items-center gap-3">
+              ) : (
+                <div className="flex flex-col gap-4">
+                  <div className="grid grid-cols-1 gap-3 border-y border-[var(--app-border)] py-4 text-xs text-[var(--app-text-muted)] sm:grid-cols-3">
+                    <div>
+                      <div className="font-semibold text-[var(--app-text)]">Sem custódia</div>
+                      <p className="mt-1">Você assina cada envio na carteira. Nunca pedimos chaves privadas.</p>
+                    </div>
+                    <div>
+                      <div className="font-semibold text-[var(--app-text)]">Taxa em fatura</div>
+                      <p className="mt-1">0,50% no envio e 1,00% na cobrança, acumulada em fatura.</p>
+                    </div>
+                    <div>
+                      <div className="font-semibold text-[var(--app-text)]">Privacidade</div>
+                      <p className="mt-1">Vínculos e apelidos ficam protegidos fora da blockchain pública.</p>
+                    </div>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setConnectModalOpen(true)}
-                    className="inline-flex items-center gap-2 rounded-lg bg-[var(--app-accent)] px-5 py-3 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)]"
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-[48px] rounded-lg bg-[var(--app-accent)] px-5 py-3 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] cursor-pointer"
                   >
                     <Wallet className="h-4 w-4" />
                     {isAdminSession ? 'Conectar carteira ou entrar no Modo Sandbox' : 'Conectar carteira Web3'}
                   </button>
                 </div>
               )}
+
+              <p className="text-center text-[11px] text-[var(--app-text-muted)]">
+                Assinatura Sign-In with Ethereum (EIP-4361) · Sem custo de gás · 100% não custodial
+              </p>
             </div>
           ) : section === 'overview' ? (
             <OverviewPage
@@ -1101,6 +1491,10 @@ export default function App() {
               openInvoiceBrlCents={openInvoiceBrlCents}
               openInvoiceUsdMicros={openInvoiceUsdMicros}
               recentTransfers={transfers}
+              walletBalances={walletBalances}
+              balancesLoading={balancesLoading}
+              onRefreshBalances={() => void refreshWalletBalances()}
+              walletProviderLabel={wallet.providerLabel}
               onNavigate={setSection}
             />
           ) : section === 'send' ? (
@@ -1110,8 +1504,12 @@ export default function App() {
               contacts={contacts}
               quote={quote}
               limits={limits}
+              walletBalances={walletBalances}
+              onRefreshBalances={() => refreshWalletBalances()}
               onSuccessNavigateHistory={() => setSection('history')}
-              onRefreshData={loadUserWorkspace}
+              onRefreshData={async () => {
+                await Promise.all([loadUserWorkspace(), refreshWalletBalances()]);
+              }}
             />
           ) : section === 'contacts' ? (
             <ContactsPage
@@ -1153,10 +1551,59 @@ export default function App() {
         </main>
       </div>
 
+      {/* Navegação inferior fixa no Mobile (<1024px) */}
+      <nav
+        aria-label="Navegação inferior"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-[var(--app-surface)]/95 backdrop-blur-md border-t border-[var(--app-border)] grid grid-cols-5"
+      >
+        {(
+          [
+            { id: 'overview' as FullSection, label: 'Visão Geral', icon: LayoutDashboard },
+            { id: 'send' as FullSection, label: 'Enviar', icon: ArrowUpRight },
+            { id: 'charges' as FullSection, label: 'Cobranças', icon: Receipt },
+            { id: 'invoices' as FullSection, label: 'Faturas', icon: FileText },
+          ] as const
+        ).map((tabItem) => {
+          const Icon = tabItem.icon;
+          const active = section === tabItem.id;
+          return (
+            <button
+              key={tabItem.id}
+              type="button"
+              onClick={() => handleSelectSection(tabItem.id)}
+              className={`relative flex flex-col items-center justify-center gap-1 py-1.5 min-h-[56px] text-[11px] font-medium transition-colors cursor-pointer ${
+                active ? 'text-[var(--app-accent-fg)]' : 'text-[var(--app-text-muted)]'
+              }`}
+            >
+              <Icon className="h-5 w-5" aria-hidden="true" />
+              <span className="truncate max-w-[68px]">{tabItem.label}</span>
+              {tabItem.id === 'charges' && pendingChargesCount > 0 && (
+                <span className="absolute top-1.5 right-3 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-[var(--app-accent)] font-mono text-[10px] font-semibold text-white tabular-nums">
+                  {pendingChargesCount}
+                </span>
+              )}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          aria-expanded={mobileMenuOpen}
+          onClick={() => setMobileMenuOpen((v) => !v)}
+          className={`flex flex-col items-center justify-center gap-1 py-1.5 min-h-[56px] text-[11px] font-medium transition-colors cursor-pointer ${
+            mobileMenuOpen || isMoreSectionActive ? 'text-[var(--app-accent-fg)]' : 'text-[var(--app-text-muted)]'
+          }`}
+        >
+          <Menu className="h-5 w-5" aria-hidden="true" />
+          <span>Mais</span>
+        </button>
+      </nav>
+
       <ConnectWalletModal
         open={connectModalOpen}
         isAdminSession={isAdminSession}
         linkedWallet={linkedWallet}
+        connectedAddress={wallet?.address ?? null}
+        onDisconnectSession={handleDisconnect}
         onUnlinkWallet={handleUnlinkWallet}
         onClose={() => setConnectModalOpen(false)}
         onAuthenticated={(w, u) => void handleAuthenticated(w, u)}

@@ -1,3 +1,4 @@
+import { Pause } from 'lucide-react';
 import { QUOTE_REFRESH_SECONDS } from '../../shared/types.ts';
 
 export interface CountdownArcMetrics {
@@ -33,12 +34,16 @@ export interface QuoteCountdownRingProps {
   secondsRemaining: number;
   totalSeconds?: number;
   quoteTimeLabel?: string;
+  paused?: boolean;
+  pausedReason?: string;
 }
 
 export function QuoteCountdownRing({
   secondsRemaining,
   totalSeconds = QUOTE_REFRESH_SECONDS,
   quoteTimeLabel,
+  paused = false,
+  pausedReason,
 }: QuoteCountdownRingProps) {
   const radius = 13;
   const { clampedSeconds, circumference, strokeDashoffset } = computeCountdownArc(
@@ -47,9 +52,13 @@ export function QuoteCountdownRing({
     radius
   );
 
-  const label = quoteTimeLabel
-    ? `Cotação de ${quoteTimeLabel} — atualiza em ${clampedSeconds}s`
-    : `Próxima atualização da cotação em ${clampedSeconds}s`;
+  const label = paused
+    ? pausedReason
+      ? `Timer pausado: ${pausedReason}`
+      : 'Timer automático da cotação pausado fora do horário comercial (Seg–Sex, 09h–18h BRT)'
+    : quoteTimeLabel
+      ? `Cotação de ${quoteTimeLabel} — atualiza em ${clampedSeconds}s`
+      : `Próxima atualização da cotação em ${clampedSeconds}s`;
 
   return (
     <div
@@ -71,21 +80,23 @@ export function QuoteCountdownRing({
           stroke="var(--app-border)"
           strokeWidth="2.5"
         />
-        <circle
-          cx="16"
-          cy="16"
-          r={radius}
-          fill="none"
-          stroke="var(--app-accent)"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeDasharray={circumference.toFixed(3)}
-          strokeDashoffset={strokeDashoffset.toFixed(3)}
-          className="transition-[stroke-dashoffset] duration-500 ease-linear"
-        />
+        {!paused && (
+          <circle
+            cx="16"
+            cy="16"
+            r={radius}
+            fill="none"
+            stroke="var(--app-accent)"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeDasharray={circumference.toFixed(3)}
+            strokeDashoffset={strokeDashoffset.toFixed(3)}
+            className="transition-[stroke-dashoffset] duration-500 ease-linear"
+          />
+        )}
       </svg>
       <span className="absolute inset-0 flex items-center justify-center font-mono text-[10px] font-semibold leading-none text-[var(--app-text)] tabular-nums">
-        {clampedSeconds}
+        {paused ? <Pause className="h-3 w-3 text-[var(--app-text-muted)]" aria-hidden="true" /> : clampedSeconds}
       </span>
     </div>
   );

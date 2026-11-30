@@ -60,7 +60,9 @@ import {
 } from './server/risk.ts';
 import { ensureSandboxDemoData } from './server/seedDemo.ts';
 
-dotenv.config();
+if (process.env.SKIP_SERVER_BOOTSTRAP !== '1') {
+  dotenv.config();
+}
 
 export interface CreateApiAppOptions {
   googleAuthMiddleware?: express.RequestHandler;
@@ -190,6 +192,43 @@ app.post('/api/v1/auth/nonce', rateLimit(30), (req, res) => {
   res.json({ nonce, expiresAt, issuedAt, message });
 });
 
+const VALID_PROVIDER_KINDS = [
+  'metamask',
+  'rabby',
+  'coinbase',
+  'other',
+  'sandbox-a',
+  'sandbox-b',
+] as const;
+
+interface UserDbRow {
+  id: string;
+  primary_address: string;
+  display_label: string;
+  tier: TierLevel;
+  status: 'ativo' | 'congelado';
+  freeze_reason: string | null;
+  closing_day: number;
+  promotion_locked_until: string | null;
+  is_sandbox: number;
+  created_at: string;
+}
+
+function serializeUserProfile(user: UserDbRow) {
+  return {
+    id: user.id,
+    primaryAddress: user.primary_address,
+    displayLabel: user.display_label,
+    tier: user.tier,
+    status: user.status,
+    freezeReason: user.freeze_reason,
+    closingDay: user.closing_day,
+    promotionLockedUntil: user.promotion_locked_until,
+    createdAt: user.created_at,
+    isSandbox: Boolean(user.is_sandbox),
+  };
+}
+
 app.post('/api/v1/auth/verify', rateLimit(20), async (req: GoogleAuthRequest, res) => {
   const parsed = z
     .object({
@@ -199,6 +238,9 @@ app.post('/api/v1/auth/verify', rateLimit(20), async (req: GoogleAuthRequest, re
       nonce: z.string().min(16),
       isSandbox: z.boolean().optional(),
       displayLabel: z.string().max(60).optional(),
+      providerKind: z.enum(VALID_PROVIDER_KINDS).optional(),
+      providerLabel: z.string().max(64).optional(),
+      chainId: z.number().int().positive().optional(),
     })
     .safeParse(req.body);
 
@@ -284,22 +326,137 @@ app.post('/api/v1/auth/verify', rateLimit(20), async (req: GoogleAuthRequest, re
     return;
   }
 
+  const resolvedProviderKind =
+    parsed.data.providerKind ??
+    (isSandboxAuth
+      ? checksum.toLowerCase() === sandboxAddrs[0]?.toLowerCase()
+        ? 'sandbox-a'
+        : 'sandbox-b'
+      : 'metamask');
+  const resolvedProviderLabel =
+    sanitizeText(
+      parsed.data.providerLabel || (isSandboxAuth ? user.display_label : 'Carteira EVM'),
+      64
+    ) || 'Carteira EVM';
+  const resolvedChainId = parsed.data.chainId ?? 8453;
+
+  db.prepare(`
+    INSERT INTO google_wallet_links (
+      google_uid, user_id, address, provider_kind, provider_label, chain_id, auto_connect, verified_at, updated_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+    ON CONFLICT(google_uid) DO UPDATE SET
+      user_id = excluded.user_id,
+      address = excluded.address,
+      provider_kind = excluded.provider_kind,
+      provider_label = excluded.provider_label,
+      chain_id = excluded.chain_id,
+      auto_connect = 1,
+      verified_at = excluded.verified_at,
+      updated_at = excluded.updated_at
+  `).run(
+    req.googleUser!.uid,
+    user.id,
+    user.primary_address,
+    resolvedProviderKind,
+    resolvedProviderLabel,
+    resolvedChainId,
+    now,
+    now
+  );
+
   const token = signSessionToken(user.id, user.primary_address, req.googleUser!.uid);
   res.json({
     token,
-    user: {
-      id: user.id,
-      primaryAddress: user.primary_address,
-      displayLabel: user.display_label,
-      tier: user.tier,
-      status: user.status,
-      freezeReason: user.freeze_reason,
-      closingDay: user.closing_day,
-      promotionLockedUntil: user.promotion_locked_until,
-      createdAt: user.created_at,
-      isSandbox: Boolean(user.is_sandbox),
-    },
+    user: serializeUserProfile(user),
   });
+});
+
+app.post('/api/v1/auth/restore-linked', rateLimit(30), (req: GoogleAuthRequest, res) => {
+  const row = db
+    .prepare(`
+      SELECT
+        l.provider_kind,
+        l.provider_label,
+        l.chain_id,
+        l.auto_connect,
+        u.id,
+        u.primary_address,
+        u.display_label,
+        u.tier,
+        u.status,
+        u.freeze_reason,
+        u.closing_day,
+        u.promotion_locked_until,
+        u.is_sandbox,
+        u.created_at
+      FROM google_wallet_links l
+      INNER JOIN users u ON u.id = l.user_id
+      WHERE l.google_uid = ?
+    `)
+    .get(req.googleUser!.uid) as
+    | (UserDbRow & {
+        provider_kind: (typeof VALID_PROVIDER_KINDS)[number];
+        provider_label: string;
+        chain_id: number;
+        auto_connect: number;
+      })
+    | undefined;
+
+  if (!row) {
+    res.json({ linked: false, autoConnect: false, restrictedByAdmin: false });
+    return;
+  }
+
+  const walletMeta = {
+    address: row.primary_address,
+    providerKind: row.provider_kind,
+    providerLabel: row.provider_label,
+    chainId: row.chain_id,
+  };
+
+  if (row.auto_connect !== 1) {
+    res.json({
+      linked: true,
+      autoConnect: false,
+      restrictedByAdmin: false,
+      wallet: walletMeta,
+    });
+    return;
+  }
+
+  if (row.is_sandbox === 1 && !verifyAdminRequest(req).ok) {
+    res.json({
+      linked: true,
+      autoConnect: true,
+      restrictedByAdmin: true,
+      wallet: walletMeta,
+    });
+    return;
+  }
+
+  const token = signSessionToken(row.id, row.primary_address, req.googleUser!.uid);
+  res.json({
+    linked: true,
+    autoConnect: true,
+    restrictedByAdmin: false,
+    token,
+    user: serializeUserProfile(row),
+    wallet: walletMeta,
+  });
+});
+
+app.post('/api/v1/auth/disconnect-wallet', rateLimit(30), (req: GoogleAuthRequest, res) => {
+  db.prepare('UPDATE google_wallet_links SET auto_connect = 0, updated_at = ? WHERE google_uid = ?').run(
+    new Date().toISOString(),
+    req.googleUser!.uid
+  );
+  res.json({ ok: true });
+});
+
+app.delete('/api/v1/auth/linked-wallet', rateLimit(30), (req: GoogleAuthRequest, res) => {
+  db.prepare('DELETE FROM google_wallet_links WHERE google_uid = ?').run(req.googleUser!.uid);
+  res.json({ ok: true });
 });
 
 app.post('/api/v1/auth/sandbox-init', requireAdmin, rateLimit(15), (req, res) => {

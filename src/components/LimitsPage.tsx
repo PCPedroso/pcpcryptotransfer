@@ -1,5 +1,6 @@
-import { Shield } from 'lucide-react';
+import { Wallet } from 'lucide-react';
 import { TIER_CYCLE_META, formatBrlFromCents, type LimitUsageSummary, type TierLevel } from '../../shared/types.ts';
+import { TIER_WALLET_STYLES } from '../lib/tierStyles.ts';
 
 interface TierPolicyRow {
   tier: TierLevel;
@@ -30,17 +31,26 @@ function ProgressBar({ used, total }: { used: number; total: number }) {
 
 export function LimitsPage({ limits, tierPolicies }: Props) {
   const tiers: TierLevel[] = ['N0', 'N1', 'N2', 'N3', 'N4'];
+  const currentTier: TierLevel = limits?.tier ?? 'N0';
   const sendPolicies = new Map(tierPolicies.filter((p) => p.family === 'send').map((p) => [p.tier, p]));
 
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6">
         <div className="flex items-start gap-3">
-          <Shield className="mt-0.5 h-5 w-5 shrink-0 text-[var(--app-accent-fg)]" />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)]">
+            <Wallet className={`h-4 w-4 ${TIER_WALLET_STYLES[currentTier].iconClass}`} aria-hidden="true" />
+          </div>
           <div>
-            <h2 className="text-base font-semibold text-[var(--app-text)]">
-              Seu nível atual: {limits ? TIER_CYCLE_META[limits.tier].label : 'N0 Início'}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-[var(--app-text)]">
+                Seu nível atual: {TIER_CYCLE_META[currentTier].label}
+              </h2>
+              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-alt)] px-2 py-0.5 text-[11px] font-medium text-[var(--app-text-muted)]">
+                <Wallet className={`h-3 w-3 ${TIER_WALLET_STYLES[currentTier].iconClass}`} aria-hidden="true" />
+                Ícone {TIER_WALLET_STYLES[currentTier].colorLabel}
+              </span>
+            </div>
             <p className="mt-1 text-xs text-[var(--app-text-muted)]">
               Os limites controlam exclusivamente o uso da interface PCP Crypto Transfer, não o seu patrimônio: como o sistema é não custodial, sua carteira continua livre na blockchain.
             </p>
@@ -122,7 +132,7 @@ export function LimitsPage({ limits, tierPolicies }: Props) {
       <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6">
         <h3 className="text-base font-semibold text-[var(--app-text)]">Progressão de níveis (N0 a N4)</h3>
         <p className="mt-1 text-xs text-[var(--app-text-muted)]">
-          N0 a N2 são automáticos sem coleta de documentos. N3 e N4 são opcionais mediante verificação adicional.
+          N0 a N2 são automáticos sem coleta de documentos. N3 é opcional e N4 (KYC completo) estará disponível em breve. A cor do ícone da carteira no topo identifica o seu nível.
         </p>
 
         <div className="mt-4 overflow-x-auto">
@@ -141,6 +151,7 @@ export function LimitsPage({ limits, tierPolicies }: Props) {
               {tiers.map((t) => {
                 const pol = sendPolicies.get(t);
                 const meta = TIER_CYCLE_META[t];
+                const style = TIER_WALLET_STYLES[t];
                 const criteriaMap: Record<TierLevel, string> = {
                   N0: 'Carteira nova (sem KYC)',
                   N1: '7+ dias, 3+ ops concluídas, 1+ vínculo ativo, zero denúncias',
@@ -152,9 +163,29 @@ export function LimitsPage({ limits, tierPolicies }: Props) {
                 return (
                   <tr key={t} className={isCurrent ? 'bg-[var(--app-accent-soft)] font-medium' : ''}>
                     <td className="py-3 pr-3 text-[var(--app-text)]">
-                      {meta.label} {isCurrent ? '(Atual)' : ''}
+                      <div className="flex items-center gap-2 whitespace-nowrap">
+                        <Wallet
+                          className={`h-4 w-4 shrink-0 ${style.iconClass}`}
+                          aria-label={`Ícone ${style.colorLabel}`}
+                        />
+                        <span>{meta.label}</span>
+                        {isCurrent && (
+                          <span className="rounded-md bg-[var(--app-accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--app-accent-fg)]">
+                            Atual
+                          </span>
+                        )}
+                      </div>
                     </td>
-                    <td className="py-3 px-3 text-[var(--app-text-muted)]">{criteriaMap[t]}</td>
+                    <td className="py-3 px-3 text-[var(--app-text-muted)]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>{criteriaMap[t]}</span>
+                        {t === 'N4' && (
+                          <span className="inline-flex items-center rounded-md border border-fuchsia-500/30 bg-fuchsia-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-600 dark:text-fuchsia-300 whitespace-nowrap">
+                            Em breve
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums text-[var(--app-text)]">
                       {pol ? formatBrlFromCents(pol.per_op_brl_cents) : '—'}
                     </td>

@@ -3,14 +3,20 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { ArrowUpRight, LayoutDashboard, Receipt, Settings } from 'lucide-react';
 import { AdminPage } from '../src/components/AdminPage.tsx';
+import { ChargesPage } from '../src/components/ChargesPage.tsx';
 import { ConnectWalletModal } from '../src/components/ConnectWalletModal.tsx';
+import { DesktopSidebar } from '../src/components/DesktopSidebar.tsx';
 import { GoogleLoginGate } from '../src/components/GoogleLoginGate.tsx';
+import { InvoicesPage } from '../src/components/InvoicesPage.tsx';
 import { LimitsPage } from '../src/components/LimitsPage.tsx';
 import { OverviewPage } from '../src/components/OverviewPage.tsx';
 import { computeCountdownArc, QuoteCountdownRing } from '../src/components/QuoteCountdownRing.tsx';
+import { SendPage } from '../src/components/SendPage.tsx';
 import { SettingsPage } from '../src/components/SettingsPage.tsx';
 import { TopBar } from '../src/components/TopBar.tsx';
+import type { NetworkWalletBalances } from '../src/lib/wallet.ts';
 import type { LimitUsageSummary, QuoteSnapshot, UserProfile } from '../shared/types.ts';
 
 describe('src/components — renderização segura e regras de autorização na UI', () => {
@@ -165,6 +171,12 @@ describe('src/components — renderização segura e regras de autorização na 
       })
     );
     assert.match(limitsHtml, /N1 Ativo/);
+    assert.match(limitsHtml, /text-emerald-500/);
+    assert.match(limitsHtml, /text-sky-500/);
+    assert.match(limitsHtml, /text-violet-500/);
+    assert.match(limitsHtml, /text-amber-500/);
+    assert.match(limitsHtml, /text-fuchsia-500/);
+    assert.match(limitsHtml, /Em breve/);
 
     const settingsHtml = renderToStaticMarkup(
       createElement(SettingsPage, {
@@ -178,6 +190,11 @@ describe('src/components — renderização segura e regras de autorização na 
       })
     );
     assert.match(settingsHtml, /Alabastro Neutro/);
+    assert.match(settingsHtml, /Padrão inicial ao abrir/);
+    assert.match(settingsHtml, /id="light-presets-heading"[^>]*>Modelos de Modo Claro/);
+    assert.match(settingsHtml, /id="dark-presets-heading"[^>]*>Modelos de Modo Escuro/);
+    assert.doesNotMatch(settingsHtml, /Padrão inicial: Claro/);
+    assert.doesNotMatch(settingsHtml, /Padrão inicial: Escuro/);
   });
 
   it('computeCountdownArc calcula progresso circular proporcional com clamping seguro', () => {
@@ -230,6 +247,7 @@ describe('src/components — renderização segura e regras de autorização na 
         onRefreshQuote: () => {},
         activeThemeMode: 'dark',
         onToggleThemeMode: () => {},
+        mobileActions: createElement('button', { type: 'button', 'aria-label': 'Abrir menu de ações' }, '⋮'),
       })
     );
     assert.match(html, /Visão Geral/);
@@ -237,7 +255,273 @@ describe('src/components — renderização segura e regras de autorização na 
     assert.doesNotMatch(html, /atualiza em 12s ·/);
     assert.match(html, /role="timer"/);
     assert.match(html, />12<\/span>/);
-    assert.match(html, /1 USD = R\$ 5,5600/);
-    assert.match(html, /Modo Claro/);
+    assert.match(html, /1 USD = R\$ 5,56/);
+    assert.doesNotMatch(html, /1 USD = R\$ 5,5600/);
+    assert.doesNotMatch(html, />Modo Claro<\/span>/);
+    assert.match(html, /aria-label="Alternar para modo claro"/);
+    assert.match(html, /aria-label="Abrir menu de ações"/);
+  });
+
+  it('QuoteCountdownRing e TopBar exibem timer pausado fora do horário comercial sem esconder cotação nem botão manual', () => {
+    const ringHtml = renderToStaticMarkup(
+      createElement(QuoteCountdownRing, {
+        secondsRemaining: 0,
+        totalSeconds: 60,
+        paused: true,
+        pausedReason: 'Fim de semana (Seg–Sex · 09h–18h BRT) · Retoma Seg 09:00 BRT',
+      })
+    );
+    assert.doesNotMatch(ringHtml, />0<\/span>/);
+    assert.match(ringHtml, /Timer pausado: Fim de semana/);
+
+    const topBarHtml = renderToStaticMarkup(
+      createElement(TopBar, {
+        sectionLabel: 'Visão Geral',
+        onOpenMobileMenu: () => {},
+        quote: sampleQuote,
+        quoteCountdown: 0,
+        quoteTimeLabel: '18:00:00',
+        marketStatus: {
+          isOpen: false,
+          timezone: 'America/Sao_Paulo',
+          windowLabel: 'Seg–Sex · 09h–18h BRT',
+          statusLabel: 'Fim de semana',
+          nextOpenLabel: 'Seg 09:00 BRT',
+          secondsUntilOpen: 3600,
+        },
+        onRefreshQuote: () => {},
+        activeThemeMode: 'dark',
+        onToggleThemeMode: () => {},
+      })
+    );
+    assert.match(topBarHtml, /1 USD = R\$ 5,56/);
+    assert.doesNotMatch(topBarHtml, /Pausado · Seg–Sex · 09h–18h BRT/);
+    assert.match(topBarHtml, /Atualizar cotação manualmente agora/);
+  });
+
+  it('OverviewPage e SendPage exibem saldos individuais de USDC e USDT e restrições por rede', () => {
+    const sampleBalances: NetworkWalletBalances[] = [
+      {
+        networkKey: 'base',
+        networkName: 'Base',
+        shortName: 'Base',
+        chainId: 8453,
+        nativeSymbol: 'ETH',
+        nativeBalanceWei: '15000000000000000',
+        tokens: {
+          USDC: { symbol: 'USDC', supported: true, status: 'ok', balanceSmallest: '125500000', decimals: 6, formatted: '125,5' },
+          USDT: { symbol: 'USDT', supported: false, status: 'unsupported', balanceSmallest: '0', decimals: 6, formatted: '—' },
+        },
+      },
+      {
+        networkKey: 'bsc',
+        networkName: 'BNB Chain',
+        shortName: 'BNB Chain',
+        chainId: 56,
+        nativeSymbol: 'BNB',
+        nativeBalanceWei: '50000000000000000',
+        tokens: {
+          USDC: { symbol: 'USDC', supported: false, status: 'unsupported', balanceSmallest: '0', decimals: 6, formatted: '—' },
+          USDT: { symbol: 'USDT', supported: true, status: 'ok', balanceSmallest: '40000000000000000000', decimals: 18, formatted: '40' },
+        },
+      },
+    ];
+
+    const overviewWithBal = renderToStaticMarkup(
+      createElement(OverviewPage, {
+        user: sampleUser,
+        quote: sampleQuote,
+        limits: sampleLimits,
+        pendingChargesCount: 0,
+        openInvoiceBrlCents: 0,
+        openInvoiceUsdMicros: 0,
+        recentTransfers: [],
+        walletBalances: sampleBalances,
+        walletProviderLabel: 'MetaMask',
+        onRefreshBalances: () => {},
+        onNavigate: () => {},
+      })
+    );
+    assert.match(overviewWithBal, /Saldos atuais da carteira \(USDC e USDT\)/);
+    assert.match(overviewWithBal, /125,5 USDC/);
+    assert.match(overviewWithBal, /40 USDT/);
+    assert.match(overviewWithBal, /Não suportado \(sem emissor nativo\)/);
+
+    const sendHtml = renderToStaticMarkup(
+      createElement(SendPage, {
+        wallet: {
+          address: sampleUser.primaryAddress as `0x${string}`,
+          chainId: 8453,
+          providerKind: 'metamask',
+          providerLabel: 'MetaMask',
+          isSandbox: false,
+        },
+        contacts: [
+          {
+            id: 'c1',
+            nickname: 'Contato Base',
+            address: '0x4e10000000000000000000000000000000008b2a',
+            network: 'base',
+            status: 'ativo',
+            graceUntil: new Date().toISOString(),
+            inGrace: false,
+            linkId: null,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+        quote: sampleQuote,
+        limits: sampleLimits,
+        walletBalances: sampleBalances,
+        onRefreshBalances: () => {},
+        onSuccessNavigateHistory: () => {},
+        onRefreshData: async () => {},
+      })
+    );
+    assert.match(sendHtml, /Saldo atual na rede Base/);
+    assert.match(sendHtml, /125,5 USDC/);
+    assert.match(sendHtml, /Indisponível na rede/);
+    assert.match(sendHtml, /Apenas USDC nativo habilitado nesta rede/);
+    assert.match(sendHtml, /Valor em R\$ apenas ilustrativo/);
+    assert.match(sendHtml, /não movimenta moeda fiduciária/);
+  });
+
+  it('ChargesPage e InvoicesPage renderizam controle segmentado, resumo de fatura aberta e extrato responsivo', () => {
+    const sampleWallet = {
+      address: sampleUser.primaryAddress as `0x${string}`,
+      chainId: 8453,
+      providerKind: 'metamask' as const,
+      providerLabel: 'MetaMask',
+      isSandbox: false,
+    };
+
+    const chargesHtml = renderToStaticMarkup(
+      createElement(ChargesPage, {
+        wallet: sampleWallet,
+        links: [],
+        charges: [
+          {
+            id: 'c1',
+            public_id: 'pub-1',
+            role: 'payer',
+            collector_user_id: 'u2',
+            payer_user_id: 'u1',
+            link_id: 'l1',
+            peerAddress: '0x4e10000000000000000000000000000000008b2a',
+            peerNickname: 'Rafael Nogueira',
+            value_mode: 'fixed_brl',
+            brl_cents: 45000,
+            token_amount_smallest: null,
+            token_decimals: null,
+            fixed_token: null,
+            acceptedNetworks: ['base'],
+            acceptedTokens: ['USDC'],
+            description_sanitized: 'Consultoria frontend',
+            expires_at: new Date().toISOString(),
+            status: 'pendente',
+            tx_hash: null,
+            created_at: new Date().toISOString(),
+          },
+        ],
+        onRefresh: async () => {},
+      })
+    );
+    assert.match(chargesHtml, /role="tablist"/);
+    assert.match(chargesHtml, /Recebidas \(1\)/);
+    assert.match(chargesHtml, /Rafael Nogueira/);
+    assert.match(chargesHtml, /Revisar e pagar/);
+
+    const invoicesHtml = renderToStaticMarkup(
+      createElement(InvoicesPage, {
+        wallet: sampleWallet,
+        invoices: [
+          {
+            id: 'inv1',
+            period_start: '2026-11-01T00:00:00Z',
+            period_end: '2026-11-30T23:59:59Z',
+            due_at: '2026-12-05T23:59:59Z',
+            total_usd_micros: 2_230_000,
+            total_brl_cents: 1240,
+            paid_usd_micros: 0,
+            paid_brl_cents: 0,
+            status: 'aberta',
+          },
+        ],
+        feeEntries: [
+          {
+            id: 'fe1',
+            op_type: 'send',
+            op_id: 'tr1',
+            base_brl_cents: 111200,
+            bps: 50,
+            fee_usd_micros: 1_000_000,
+            rate_usd_brl: 5.56,
+            fee_brl_cents: 556,
+            status: 'em_fatura',
+            created_at: new Date().toISOString(),
+          },
+        ],
+        reconciliation: {
+          ledgerTotalUsdMicros: 2_230_000,
+          invoicesTotalUsdMicros: 2_230_000,
+          diffUsdMicros: 0,
+          balanced: true,
+        },
+        limits: sampleLimits,
+        quote: sampleQuote,
+        onRefresh: async () => {},
+      })
+    );
+    assert.match(invoicesHtml, /Fatura em Aberto/);
+    assert.match(invoicesHtml, /Quitar fatura em 1 toque/);
+    assert.match(invoicesHtml, /Livro de taxas/);
+    assert.match(invoicesHtml, /Envio simples/);
+  });
+
+  it('DesktopSidebar exibe PCP Crypto Transfer completo sem ícone de carteira e recolhe para modo apenas ícones', () => {
+    const primary = [
+      { id: 'overview', label: 'Visão Geral', icon: LayoutDashboard },
+      { id: 'send', label: 'Enviar', icon: ArrowUpRight },
+      { id: 'charges', label: 'Cobranças', icon: Receipt },
+    ];
+    const secondary = [{ id: 'admin', label: 'Administração', icon: Settings }];
+
+    const expandedHtml = renderToStaticMarkup(
+      createElement(DesktopSidebar, {
+        primaryItems: primary,
+        secondaryItems: secondary,
+        activeSection: 'overview',
+        collapsed: false,
+        hasAuthenticatedWallet: true,
+        pendingChargesCount: 2,
+        onSelectSection: () => {},
+        onToggleCollapse: () => {},
+      })
+    );
+    assert.match(expandedHtml, /PCP Crypto Transfer/);
+    assert.doesNotMatch(expandedHtml, /lucide-wallet/);
+    assert.match(expandedHtml, /aria-label="Recolher menu lateral"/);
+    assert.match(expandedHtml, />Visão Geral</);
+    assert.match(expandedHtml, />Administração</);
+    assert.match(expandedHtml, /lg:w-\[256px\]/);
+
+    const collapsedHtml = renderToStaticMarkup(
+      createElement(DesktopSidebar, {
+        primaryItems: primary,
+        secondaryItems: secondary,
+        activeSection: 'overview',
+        collapsed: true,
+        hasAuthenticatedWallet: true,
+        pendingChargesCount: 2,
+        onSelectSection: () => {},
+        onToggleCollapse: () => {},
+      })
+    );
+    assert.doesNotMatch(collapsedHtml, /PCP Crypto Transfer/);
+    assert.match(collapsedHtml, /aria-label="Expandir menu lateral"/);
+    assert.match(collapsedHtml, /aria-label="Visão Geral"/);
+    assert.match(collapsedHtml, /aria-label="Cobranças \(2 pendentes\)"/);
+    assert.match(collapsedHtml, /aria-label="Administração"/);
+    assert.doesNotMatch(collapsedHtml, />Visão Geral</);
+    assert.match(collapsedHtml, /lg:w-\[72px\]/);
   });
 });

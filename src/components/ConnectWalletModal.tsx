@@ -26,6 +26,8 @@ interface Props {
   open: boolean;
   isAdminSession?: boolean;
   linkedWallet?: LinkedWalletRecord | null;
+  connectedAddress?: string | null;
+  onDisconnectSession?: () => void;
   onUnlinkWallet?: () => Promise<void>;
   onClose?: () => void;
   onAuthenticated: (wallet: ConnectedWalletState, user: UserProfile) => void;
@@ -35,6 +37,8 @@ export function ConnectWalletModal({
   open,
   isAdminSession = false,
   linkedWallet,
+  connectedAddress,
+  onDisconnectSession,
   onUnlinkWallet,
   onClose,
   onAuthenticated,
@@ -57,6 +61,15 @@ export function ConnectWalletModal({
       unsub();
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
     };
   }, [open]);
 
@@ -111,6 +124,9 @@ export function ConnectWalletModal({
           nonce: challenge.nonce,
           isSandbox: wallet.isSandbox,
           displayLabel: wallet.isSandbox ? wallet.providerLabel : undefined,
+          providerKind: wallet.providerKind,
+          providerLabel: wallet.providerLabel,
+          chainId: wallet.chainId,
         },
       });
 
@@ -124,12 +140,17 @@ export function ConnectWalletModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 shadow-xl text-[var(--app-text)]">
-        <div className="flex items-start justify-between gap-4 border-b border-[var(--app-border)] pb-4">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 p-0 sm:p-4 backdrop-blur-xs"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+    >
+      <div className="w-full max-w-lg max-h-[88dvh] sm:max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] shadow-xl text-[var(--app-text)]">
+        <div className="shrink-0 flex items-start justify-between gap-4 border-b border-[var(--app-border)] px-4 pt-4 pb-3 sm:px-6 sm:pt-6 sm:pb-4">
           <div>
-            <h2 className="text-lg font-semibold">Conectar Carteira (SIWE)</h2>
-            <p className="mt-1 text-sm text-[var(--app-text-muted)]">
+            <h2 className="text-base sm:text-lg font-semibold">Conectar Carteira (SIWE)</h2>
+            <p className="mt-1 text-xs sm:text-sm text-[var(--app-text-muted)]">
               Autenticação EIP-4361 sem custódia. Você assina apenas uma mensagem de posse.
             </p>
           </div>
@@ -137,7 +158,7 @@ export function ConnectWalletModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-2 text-[var(--app-text-muted)] hover:bg-[var(--app-surface-alt)]"
+              className="inline-flex items-center justify-center min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 rounded-lg p-2 text-[var(--app-text-muted)] hover:bg-[var(--app-surface-alt)] cursor-pointer shrink-0"
               aria-label="Fechar"
             >
               <X className="h-4 w-4" />
@@ -145,8 +166,9 @@ export function ConnectWalletModal({
           )}
         </div>
 
+        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:pb-6 sm:pt-4">
         {linkedWallet && (
-          <div className="mt-4 rounded-lg border border-[var(--app-accent)]/40 bg-[var(--app-accent-soft)] p-3.5 space-y-2.5">
+          <div className="rounded-lg border border-[var(--app-accent)]/40 bg-[var(--app-accent-soft)] p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-[var(--app-accent-fg)]">
                 Carteira vinculada à sua conta Google
@@ -174,6 +196,19 @@ export function ConnectWalletModal({
                     : 'Reconectar carteira vinculada'}
                 </button>
               )}
+              {connectedAddress && onDisconnectSession && (
+                <button
+                  type="button"
+                  disabled={loadingKind !== null || unlinking}
+                  onClick={() => {
+                    onDisconnectSession();
+                    onClose?.();
+                  }}
+                  className="inline-flex items-center rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] disabled:opacity-50 cursor-pointer"
+                >
+                  Desconectar sessão
+                </button>
+              )}
               {onUnlinkWallet && (
                 <button
                   type="button"
@@ -182,7 +217,7 @@ export function ConnectWalletModal({
                     setUnlinking(true);
                     void onUnlinkWallet().finally(() => setUnlinking(false));
                   }}
-                  className="inline-flex items-center rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs font-medium text-[var(--app-text-muted)] hover:text-[var(--app-text)] disabled:opacity-50"
+                  className="inline-flex items-center rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs font-medium text-[var(--app-text-muted)] hover:text-[var(--app-text)] disabled:opacity-50 cursor-pointer"
                 >
                   {unlinking ? 'Desvinculando...' : 'Desvincular'}
                 </button>
@@ -333,6 +368,7 @@ export function ConnectWalletModal({
           <p>
             100% não custodial: o PCP Crypto Transfer nunca acessa nem solicita sua chave privada ou seed phrase. A blockchain pública é pseudonímica e rastreável — nenhuma transação é anônima.
           </p>
+        </div>
         </div>
       </div>
     </div>

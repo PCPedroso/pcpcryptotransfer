@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, LockKeyhole, Moon, ShieldCheck, Sun, Wallet } from 'lucide-react';
+import { AlertTriangle, EyeOff, KeyRound, LockOpen, Moon, Sun, Wallet } from 'lucide-react';
 import { signInWithGooglePopup } from '../lib/firebase.ts';
 
 interface Props {
@@ -45,10 +45,13 @@ export function GoogleLoginGate({ activeMode, onToggleTheme }: Props) {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--app-bg)] text-[var(--app-text)] flex flex-col transition-colors">
-      <header className="flex h-16 items-center justify-between border-b border-[var(--app-border)] bg-[var(--app-surface)] px-4 sm:px-8">
-        <div className="flex items-center gap-2.5">
-          <span className="font-display text-lg font-bold tracking-tight text-[var(--app-text)]">
+    <div className="min-h-screen bg-[var(--app-bg)] text-[var(--app-text)] flex flex-col justify-between px-4 py-6 sm:px-8 sm:py-8 transition-colors">
+      <header className="max-w-lg w-full mx-auto flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-[var(--app-accent)] flex items-center justify-center text-white shrink-0">
+            <Wallet className="h-4 w-4" aria-hidden="true" />
+          </div>
+          <span className="font-display text-base font-semibold tracking-tight text-[var(--app-text)] truncate">
             PCP Crypto Transfer
           </span>
         </div>
@@ -56,58 +59,69 @@ export function GoogleLoginGate({ activeMode, onToggleTheme }: Props) {
         <button
           type="button"
           onClick={onToggleTheme}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)]"
+          aria-label="Alternar tema claro ou escuro"
+          className="inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           {activeMode === 'light' ? (
             <>
-              <Moon className="h-3.5 w-3.5 text-[var(--app-text-muted)]" />
-              <span>Modo Escuro</span>
+              <Moon className="h-4 w-4 text-[var(--app-text-muted)]" />
+              <span className="hidden sm:inline">Modo Escuro</span>
             </>
           ) : (
             <>
-              <Sun className="h-3.5 w-3.5 text-amber-400" />
-              <span>Modo Claro</span>
+              <Sun className="h-4 w-4 text-amber-400" />
+              <span className="hidden sm:inline">Modo Claro</span>
             </>
           )}
         </button>
       </header>
 
-      <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
-        <div className="w-full max-w-xl rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 sm:p-8 shadow-sm space-y-6">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--app-accent-fg)]">
-              <LockKeyhole className="h-3.5 w-3.5" />
-              Acesso protegido por conta Google
-            </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--app-text)] text-balance">
-              Entre no PCP Crypto Transfer
+      <main className="max-w-lg w-full mx-auto my-6">
+        <section
+          aria-labelledby="login-heading"
+          className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 sm:p-8 flex flex-col gap-6"
+        >
+          <header className="flex flex-col gap-2">
+            <h1
+              id="login-heading"
+              className="font-display text-2xl sm:text-[28px] font-bold tracking-tight leading-tight text-[var(--app-text)] text-balance"
+            >
+              Acesso à plataforma
             </h1>
-            <p className="text-sm text-[var(--app-text-muted)] leading-relaxed">
-              Antes de acessar cotações, contatos, cobranças e envios de stablecoins em R$, faça login com sua conta Google verificada.
+            <p className="text-sm text-[var(--app-text-muted)] leading-relaxed text-pretty">
+              Transferências e cobranças em USDC e USDT referenciadas em Reais (R$), com controle total na sua carteira.
             </p>
-          </div>
+          </header>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 border-y border-[var(--app-border)] py-5 text-xs text-[var(--app-text-muted)]">
-            <div className="space-y-1">
-              <div className="flex items-center gap-1.5 font-semibold text-[var(--app-text)]">
-                <ShieldCheck className="h-4 w-4 text-[var(--app-accent-fg)] shrink-0" />
-                Autenticação Google
+          <div className="flex flex-col gap-3">
+            <div className="p-3.5 rounded-lg bg-[var(--app-surface-alt)] border border-[var(--app-border)] flex items-start gap-3">
+              <KeyRound className="h-5 w-5 text-[var(--app-accent-fg)] shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="flex flex-col gap-0.5">
+                <h2 className="text-sm font-medium text-[var(--app-text)]">Autenticação Google</h2>
+                <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
+                  Sessão protegida pelo servidor para vínculos, contatos e faturas de taxas.
+                </p>
               </div>
-              <p>Sessão verificada pelo servidor antes de liberar qualquer recurso da plataforma.</p>
             </div>
-            <div className="space-y-1">
-              <div className="flex items-center gap-1.5 font-semibold text-[var(--app-text)]">
-                <Wallet className="h-4 w-4 text-[var(--app-accent-fg)] shrink-0" />
-                100% não custodial
+
+            <div className="p-3.5 rounded-lg bg-[var(--app-surface-alt)] border border-[var(--app-border)] flex items-start gap-3">
+              <LockOpen className="h-5 w-5 text-[var(--app-accent-fg)] shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="flex flex-col gap-0.5">
+                <h2 className="text-sm font-medium text-[var(--app-text)]">100% não custodial</h2>
+                <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
+                  Seus fundos nunca passam pela plataforma; toda assinatura ocorre na sua carteira.
+                </p>
               </div>
-              <p>Após o login Google, conecte sua carteira Web3 ou use o Modo Sandbox.</p>
             </div>
-            <div className="space-y-1">
-              <div className="flex items-center gap-1.5 font-semibold text-[var(--app-text)]">
-                <LockKeyhole className="h-4 w-4 text-[var(--app-accent-fg)] shrink-0" />
-                Privacidade
+
+            <div className="p-3.5 rounded-lg bg-[var(--app-surface-alt)] border border-[var(--app-border)] flex items-start gap-3">
+              <EyeOff className="h-5 w-5 text-[var(--app-accent-fg)] shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="flex flex-col gap-0.5">
+                <h2 className="text-sm font-medium text-[var(--app-text)]">Privacidade</h2>
+                <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
+                  Nenhuma chave privada ou seed phrase é solicitada ou armazenada.
+                </p>
               </div>
-              <p>Nunca acessamos suas chaves privadas ou seed phrases.</p>
             </div>
           </div>
 
@@ -118,40 +132,40 @@ export function GoogleLoginGate({ activeMode, onToggleTheme }: Props) {
             </div>
           )}
 
-          <div className="space-y-3">
-            <button
-              type="button"
-              disabled={loading}
-              onClick={handleGoogleLogin}
-              className="flex w-full items-center justify-center gap-3 rounded-xl bg-[var(--app-accent)] px-5 py-3.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[var(--app-accent-hover)] disabled:opacity-60"
-            >
-              <svg className="h-5 w-5 shrink-0 bg-white rounded-full p-0.5" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="#4285F4"
-                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-                />
-              </svg>
-              <span>{loading ? 'Autenticando com Google...' : 'Entrar com Google'}</span>
-            </button>
-
-            <p className="text-center text-[11px] text-[var(--app-text-muted)]">
-              PCP Crypto Transfer · Autenticação Google via Firebase Authentication
-            </p>
-          </div>
-        </div>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={handleGoogleLogin}
+            className="w-full inline-flex items-center justify-center gap-3 min-h-[48px] rounded-lg bg-[var(--app-accent)] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[var(--app-accent-hover)] disabled:opacity-60 cursor-pointer"
+          >
+            <svg className="h-5 w-5 shrink-0 bg-white rounded-full p-0.5" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+              />
+            </svg>
+            <span>{loading ? 'Autenticando com Google...' : 'Entrar com Google'}</span>
+          </button>
+        </section>
       </main>
+
+      <footer className="max-w-lg w-full mx-auto text-center">
+        <p className="text-[11px] text-[var(--app-text-muted)]">
+          Não custodial · Rede pública rastreável · Autenticação OAuth + SIWE (EIP-4361)
+        </p>
+      </footer>
     </div>
   );
 }

@@ -24,10 +24,14 @@ import {
   executeDirectErc20Transfer,
   getDetectedInjectedWallets,
   getSandboxAddresses,
+  readAllMainnetBalances,
   readTokenBalance,
+  readWalletNetworkBalances,
   signMessageWithWallet,
   signTypedDataWithWallet,
+  summarizeTokenBalances,
 } from '../src/lib/wallet.ts';
+import { resolveClientFirebaseConfig } from '../src/lib/firebaseConfig.ts';
 
 describe('src/lib/api — tokens em memória, cabeçalhos e eventos admin', () => {
   const originalFetch = globalThis.fetch;
@@ -275,5 +279,108 @@ describe('src/lib/wallet — detecção, sandbox determinístico, silent check e
     assert.equal(connected.address, mockAddr);
     assert.equal(connected.chainId, 8453);
     assert.equal(connected.providerLabel, 'MetaMask');
+  });
+
+  it('lê saldos individuais de USDC e USDT por rede respeitando restrições e soma decimais 6 e 18 sem perda de precisão', async () => {
+    const connected = await connectWalletProvider('sandbox-a');
+    const baseBal = await readWalletNetworkBalances(connected, 'base');
+    assert.equal(baseBal.tokens.USDC.supported, true);
+    assert.equal(baseBal.tokens.USDC.formatted, '2.450');
+    assert.equal(baseBal.tokens.USDT.supported, false);
+    assert.equal(baseBal.tokens.USDT.status, 'unsupported');
+
+    const bscBal = await readWalletNetworkBalances(connected, 'bsc');
+    assert.equal(bscBal.tokens.USDC.supported, false);
+    assert.equal(bscBal.tokens.USDT.supported, true);
+    assert.equal(bscBal.tokens.USDT.decimals, 18);
+    assert.equal(bscBal.tokens.USDT.formatted, '2.450');
+
+    const all = await readAllMainnetBalances(connected);
+    const usdcSummary = summarizeTokenBalances(all, 'USDC');
+    const usdtSummary = summarizeTokenBalances(all, 'USDT');
+    assert.equal(usdcSummary.supportedNetworksCount, 4); // Base, Polygon, Arbitrum, Optimism
+    assert.equal(usdcSummary.totalFormatted, '9.800');
+    assert.equal(usdtSummary.supportedNetworksCount, 4); // Polygon, Arbitrum, Optimism, BNB Chain
+    assert.equal(usdtSummary.totalFormatted, '9.800');
+
+    // Soma mista de Polygon USDT (6 decimais: 10.50) + BSC USDT (18 decimais: 20.25) = 30.75
+    const mixedUsdt = summarizeTokenBalances(
+      [
+        {
+          networkKey: 'polygon',
+          networkName: 'Polygon PoS',
+          shortName: 'Polygon',
+          chainId: 137,
+          nativeSymbol: 'POL',
+          nativeBalanceWei: '0',
+          tokens: {
+            USDC: { symbol: 'USDC', supported: true, status: 'ok', balanceSmallest: '0', decimals: 6, formatted: '0' },
+            USDT: { symbol: 'USDT', supported: true, status: 'ok', balanceSmallest: '10500000', decimals: 6, formatted: '10,5' },
+          },
+        },
+        {
+          networkKey: 'bsc',
+          networkName: 'BNB Chain',
+          shortName: 'BNB Chain',
+          chainId: 56,
+          nativeSymbol: 'BNB',
+          nativeBalanceWei: '0',
+          tokens: {
+            USDC: { symbol: 'USDC', supported: false, status: 'unsupported', balanceSmallest: '0', decimals: 6, formatted: '—' },
+            USDT: { symbol: 'USDT', supported: true, status: 'ok', balanceSmallest: '20250000000000000000', decimals: 18, formatted: '20,25' },
+          },
+        },
+      ],
+      'USDT'
+    );
+    assert.equal(mixedUsdt.totalFormatted, '30,75');
+  });
+});
+
+describe('src/lib/firebaseConfig — resolução de configuração Firebase por desenvolvedor', () => {
+  const baseConfig = {
+    projectId: 'shared-team-proj',
+    appId: '1:111:web:aaa',
+    apiKey: 'shared-api-key',
+    authDomain: 'shared-team-proj.firebaseapp.com',
+    firestoreDatabaseId: 'ai-studio-shared-db',
+    storageBucket: 'shared-team-proj.firebasestorage.app',
+    messagingSenderId: '111',
+  };
+
+  it('usa firebase-applet-config.json como fallback quando nenhuma variável VITE_FIREBASE_* está definida', () => {
+    const resolved = resolveClientFirebaseConfig({}, baseConfig);
+    assert.deepEqual(resolved, baseConfig);
+  });
+
+  it('isola totalmente um novo projeto de desenvolvedor sem vazar firestoreDatabaseId do projeto base', () => {
+    const resolved = resolveClientFirebaseConfig(
+      {
+        VITE_FIREBASE_PROJECT_ID: 'dev-personal-proj',
+        VITE_FIREBASE_API_KEY: 'dev-api-key',
+        VITE_FIREBASE_APP_ID: '1:222:web:bbb',
+      },
+      baseConfig
+    );
+
+    assert.equal(resolved.projectId, 'dev-personal-proj');
+    assert.equal(resolved.apiKey, 'dev-api-key');
+    assert.equal(resolved.appId, '1:222:web:bbb');
+    assert.equal(resolved.authDomain, 'dev-personal-proj.firebaseapp.com');
+    assert.equal(resolved.firestoreDatabaseId, '(default)');
+  });
+
+  it('permite sobrescrita parcial quando mantém o mesmo projectId', () => {
+    const resolved = resolveClientFirebaseConfig(
+      {
+        VITE_FIREBASE_PROJECT_ID: 'shared-team-proj',
+        VITE_FIREBASE_AUTH_DOMAIN: 'custom-preview.example.com',
+      },
+      baseConfig
+    );
+
+    assert.equal(resolved.projectId, 'shared-team-proj');
+    assert.equal(resolved.authDomain, 'custom-preview.example.com');
+    assert.equal(resolved.firestoreDatabaseId, 'ai-studio-shared-db');
   });
 });

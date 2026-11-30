@@ -7,6 +7,7 @@ import {
   calculateFeeFromUsdMicros,
   createServerQuoteLock,
   getActiveFeePolicy,
+  getCurrentQuote,
   refreshQuote,
 } from '../server/quotes.ts';
 import { HARD_MAX_FEE_BPS } from '../shared/types.ts';
@@ -239,5 +240,24 @@ describe('server/quotes — taxas, travas de cotação e circuit breakers', () =
     const offline = await refreshQuote();
     assert.equal(offline.circuitBreakerActive, true);
     assert.equal(offline.sources.length, 0);
+  });
+
+  it('getCurrentQuote pausa atualização automática fora do horário comercial e retorna nextRefreshSeconds = 0', async () => {
+    const fridayCloseIso = '2026-11-27T21:00:00.000Z'; // Sexta 18:00 BRT
+    insertQuote({ usdBrl: 5.56, createdAt: fridayCloseIso });
+
+    let fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return new Response('{}', { status: 503 });
+    }) as typeof fetch;
+
+    // Domingo 10:00 BRT (13:00 UTC): não deve chamar fetch nem acionar defasagem
+    const sundayNow = new Date('2026-11-29T13:00:00.000Z');
+    const sundayQuote = await getCurrentQuote(sundayNow);
+    assert.equal(fetchCalls, 0);
+    assert.equal(sundayQuote.usdBrl, 5.56);
+    assert.equal(sundayQuote.nextRefreshSeconds, 0);
+    assert.equal(sundayQuote.circuitBreakerActive, false);
   });
 });

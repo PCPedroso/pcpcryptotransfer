@@ -1,5 +1,5 @@
-import { ArrowUpRight, FileText, Link2, Receipt, ShieldAlert, Users } from 'lucide-react';
-import { MAINNET_NETWORKS } from '../../shared/networks.ts';
+import { ArrowRight, ArrowUpRight, ChevronRight, Link2, Receipt, RefreshCw, ShieldAlert, Users, Wallet } from 'lucide-react';
+import { MAINNET_NETWORKS, type TokenSymbol } from '../../shared/networks.ts';
 import {
   formatBrlFromCents,
   formatTokenUnits,
@@ -9,6 +9,7 @@ import {
   type QuoteSnapshot,
   type UserProfile,
 } from '../../shared/types.ts';
+import { summarizeTokenBalances, type NetworkWalletBalances } from '../lib/wallet.ts';
 
 export type AppSection =
   | 'overview'
@@ -39,7 +40,21 @@ interface Props {
     status: string;
     created_at: string;
   }>;
+  walletBalances?: NetworkWalletBalances[];
+  balancesLoading?: boolean;
+  onRefreshBalances?: () => void;
+  walletProviderLabel?: string;
   onNavigate: (section: AppSection) => void;
+}
+
+function estimateBrlCentsFromSmallest18(totalSmallest18: string, rateBrl: number): number {
+  if (!Number.isFinite(rateBrl) || rateBrl <= 0) return 0;
+  try {
+    const micros = Number(BigInt(totalSmallest18) / 1_000_000_000_000n);
+    return Math.round((micros / 1_000_000) * rateBrl * 100);
+  } catch {
+    return 0;
+  }
 }
 
 export function OverviewPage({
@@ -50,14 +65,22 @@ export function OverviewPage({
   openInvoiceBrlCents,
   openInvoiceUsdMicros,
   recentTransfers,
+  walletBalances,
+  balancesLoading = false,
+  onRefreshBalances,
+  walletProviderLabel,
   onNavigate,
 }: Props) {
   const available24h = limits
     ? Math.max(0, limits.sendLimits.h24BrlCents - limits.sendLimits.used24hBrlCents)
     : 0;
 
+  const tokenSummaries = walletBalances
+    ? (['USDC', 'USDT'] as TokenSymbol[]).map((symbol) => summarizeTokenBalances(walletBalances, symbol))
+    : null;
+
   return (
-    <div className="space-y-8">
+    <div className="flex flex-col gap-6 lg:gap-8">
       {limits && !limits.canSendOrCreateCharge && (
         <div className="flex flex-col justify-between gap-4 rounded-xl border border-red-500/30 bg-red-500/10 p-4 sm:flex-row sm:items-center">
           <div className="flex items-start gap-3">
@@ -70,235 +93,373 @@ export function OverviewPage({
           <button
             type="button"
             onClick={() => onNavigate('invoices')}
-            className="shrink-0 whitespace-nowrap rounded-lg bg-red-700 px-4 py-2 text-xs font-semibold text-white hover:bg-red-800"
+            className="min-h-[44px] shrink-0 whitespace-nowrap rounded-lg bg-red-700 px-4 py-2 text-xs font-semibold text-white hover:bg-red-800 cursor-pointer"
           >
             Ver Faturas
           </button>
         </div>
       )}
 
-      {/* Faixa de 4 métricas principais */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
-          <div className="text-xs font-medium text-[var(--app-text-muted)]">Cotação USD / BRL (Referência)</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-[var(--app-text)] tabular-nums">
-            {quote ? `R$ ${quote.usdBrl.toFixed(4).replace('.', ',')}` : '—'}
-          </div>
-          <div className="mt-2 text-xs text-[var(--app-text-muted)] tabular-nums">
-            {quote?.circuitBreakerActive ? (
-              <span className="font-medium text-red-600 dark:text-red-400">Bloqueada (circuit breaker)</span>
-            ) : (
-              <span>
-                {quote?.sources.length ?? 0} fontes · Div. {quote?.divergencePct.toFixed(2)}%
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
-          <div className="text-xs font-medium text-[var(--app-text-muted)]">Fatura de Taxas em Aberto</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-[var(--app-text)] tabular-nums">
-            {formatBrlFromCents(openInvoiceBrlCents)}
-          </div>
-          <div className="mt-2 flex items-center justify-between text-xs text-[var(--app-text-muted)] tabular-nums">
-            <span>{formatUsdFromMicros(openInvoiceUsdMicros)}</span>
-            <button
-              type="button"
-              onClick={() => onNavigate('invoices')}
-              className="font-medium text-[var(--app-accent-fg)] hover:underline"
-            >
-              Quitar fatura
-            </button>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
-          <div className="text-xs font-medium text-[var(--app-text-muted)]">Disponível em 24h (Envio)</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-[var(--app-text)] tabular-nums">
-            {formatBrlFromCents(available24h)}
-          </div>
-          <div className="mt-2 text-xs text-[var(--app-text-muted)] tabular-nums">
-            Nível {user.tier} · Teto diário {limits ? formatBrlFromCents(limits.sendLimits.h24BrlCents) : '—'}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
-          <div className="text-xs font-medium text-[var(--app-text-muted)]">Cobranças Recebidas Pendentes</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-[var(--app-text)] tabular-nums">
-            {pendingChargesCount}
-          </div>
-          <div className="mt-2 flex items-center justify-between text-xs text-[var(--app-text-muted)]">
-            <span>Vínculos mútuos ativos</span>
-            <button
-              type="button"
-              onClick={() => onNavigate('charges')}
-              className="font-medium text-[var(--app-accent-fg)] hover:underline"
-            >
-              Abrir caixa
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Ações principais e atividade recente */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-5 space-y-4">
-          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6">
-            <h2 className="text-base font-semibold text-[var(--app-text)]">Ações rápidas</h2>
-            <p className="mt-1 text-sm text-[var(--app-text-muted)]">
-              Todas as transferências são assinadas diretamente pela sua carteira, sem custódia nem contrato intermediário no MVP.
-            </p>
-            <div className="mt-5 grid grid-cols-1 gap-2.5">
-              <button
-                type="button"
-                onClick={() => onNavigate('send')}
-                className="flex items-center justify-between rounded-lg bg-[var(--app-accent)] px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-[var(--app-accent-hover)]"
-              >
-                <span className="flex items-center gap-2.5">
-                  <ArrowUpRight className="h-4 w-4" />
-                  Enviar USDC ou USDT em R$
-                </span>
-                <span className="text-xs text-white/80">Taxa 0,50% na fatura</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate('charges')}
-                className="flex items-center justify-between rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-3 text-sm font-medium text-[var(--app-text)] transition-colors hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-alt)]"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Receipt className="h-4 w-4 text-[var(--app-accent-fg)]" />
-                  Cobrar usuário vinculado (QR / Link)
-                </span>
-                <span className="text-xs text-[var(--app-text-muted)]">Taxa 1,00% do cobrador</span>
-              </button>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('links')}
-                  className="flex items-center gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3.5 py-2.5 text-sm font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)]"
-                >
-                  <Link2 className="h-4 w-4 text-[var(--app-text-muted)]" />
-                  Novo vínculo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('contacts')}
-                  className="flex items-center gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3.5 py-2.5 text-sm font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)]"
-                >
-                  <Users className="h-4 w-4 text-[var(--app-text-muted)]" />
-                  Novo contato
-                </button>
+      {/* Seção 1: Saldos atuais da carteira — USDC e USDT por rede */}
+      {(tokenSummaries || balancesLoading) && (
+        <section aria-labelledby="balances-heading" className="flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Wallet className="h-4 w-4 shrink-0 text-[var(--app-accent-fg)] mt-1" />
+              <div className="min-w-0">
+                <h2 id="balances-heading" className="font-display text-base font-semibold text-[var(--app-text)]">
+                  Saldos atuais da carteira (USDC e USDT)
+                </h2>
+                <p className="text-xs text-[var(--app-text-muted)] truncate font-mono tabular-nums">
+                  {walletProviderLabel ? `${walletProviderLabel} · ` : ''}
+                  {shortenAddress(user.primaryAddress)}
+                  {user.isSandbox
+                    ? ' · Saldo simulado Sandbox por rede'
+                    : ' · Leitura direta nas redes oficiais (sem tokens ponteados)'}
+                </p>
               </div>
             </div>
+            {onRefreshBalances && (
+              <button
+                type="button"
+                onClick={onRefreshBalances}
+                disabled={balancesLoading}
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[36px] px-4 py-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] disabled:opacity-50 transition-colors self-start sm:self-auto whitespace-nowrap cursor-pointer"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 text-[var(--app-accent-fg)] ${balancesLoading ? 'animate-spin' : ''}`} />
+                {balancesLoading ? 'Consultando redes...' : 'Atualizar saldos'}
+              </button>
+            )}
           </div>
 
-          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[var(--app-text)]">Redes e tokens oficiais (Sem bridged)</h2>
-              <span className="text-xs text-[var(--app-text-muted)]">Verificado 27/11/2026</span>
-            </div>
-            <div className="mt-3 divide-y divide-[var(--app-border)] text-xs">
-              {MAINNET_NETWORKS.map((net) => {
-                const tokenNames = Object.values(net.tokens)
-                  .map((t) => `${t?.symbol} (${t?.decimals} dec)`)
-                  .join(' · ');
-                return (
-                  <div key={net.key} className="flex items-center justify-between py-2.5">
-                    <div>
-                      <span className="font-medium text-[var(--app-text)]">{net.name}</span>
-                      <span className="mx-1.5 text-[var(--app-text-muted)]">/</span>
-                      <span className="text-[var(--app-text-muted)]">Chain {net.chainId}</span>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+            {(['USDC', 'USDT'] as TokenSymbol[]).map((symbol) => {
+              const summary = tokenSummaries?.find((s) => s.symbol === symbol);
+              const rateBrl = quote ? (symbol === 'USDC' ? quote.usdcBrl : quote.usdtBrl) : 0;
+              const estBrlCents = summary ? estimateBrlCentsFromSmallest18(summary.totalSmallest18, rateBrl) : 0;
+
+              return (
+                <article
+                  key={symbol}
+                  className="h-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5 flex flex-col gap-4"
+                >
+                  <header className="flex items-start justify-between gap-3">
+                    <div className="flex flex-col gap-1">
+                      <h3 className="text-xs font-medium text-[var(--app-text-muted)]">
+                        Saldo {symbol} ({symbol === 'USDC' ? 'USD Coin nativo' : 'Tether USD oficial'})
+                      </h3>
+                      <p className="font-mono text-2xl font-semibold text-[var(--app-text)] tabular-nums">
+                        {summary ? `${summary.totalFormatted} ${symbol}` : '—'}
+                      </p>
+                      <p className="font-mono text-xs text-[var(--app-text-muted)] tabular-nums">
+                        {quote && summary ? `≈ ${formatBrlFromCents(estBrlCents)}` : '—'}
+                      </p>
                     </div>
-                    <div className="font-mono text-[var(--app-text)]">{tokenNames}</div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+                    <span
+                      className={`text-xs font-medium px-2.5 py-1 rounded-md shrink-0 whitespace-nowrap ${
+                        symbol === 'USDC'
+                          ? 'bg-[var(--app-accent-soft)] text-[var(--app-accent-fg)]'
+                          : 'bg-[var(--app-surface-alt)] text-[var(--app-text-muted)] border border-[var(--app-border)]'
+                      }`}
+                    >
+                      {symbol === 'USDC' ? 'USDC Nativo' : 'USDT Oficial'}
+                    </span>
+                  </header>
 
-        <div className="lg:col-span-7">
-          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6">
-            <div className="flex items-center justify-between border-b border-[var(--app-border)] pb-4">
-              <div>
-                <h2 className="text-base font-semibold text-[var(--app-text)]">Envios recentes</h2>
-                <p className="text-xs text-[var(--app-text-muted)]">
-                  Conta {shortenAddress(user.primaryAddress)} · Valores em R$ informados na cotação do momento
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('history')}
-                className="flex items-center gap-1.5 text-xs font-medium text-[var(--app-accent-fg)] hover:underline"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                Histórico completo
-              </button>
-            </div>
-
-            {recentTransfers.length === 0 ? (
-              <div className="py-12 text-center">
-                <p className="text-sm font-medium text-[var(--app-text)]">Nenhum envio registrado ainda</p>
-                <p className="mt-1 text-xs text-[var(--app-text-muted)]">
-                  Cadastre um contato ou utilize um vínculo mútuo para realizar seu primeiro envio em USDC ou USDT.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('send')}
-                  className="mt-4 rounded-lg bg-[var(--app-accent)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)]"
-                >
-                  Iniciar primeiro envio
-                </button>
-              </div>
-            ) : (
-              <div className="mt-2 overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-[var(--app-border)] text-xs font-medium text-[var(--app-text-muted)]">
-                      <th className="py-2.5 pr-3">Destinatário</th>
-                      <th className="py-2.5 px-3">Rede / Token</th>
-                      <th className="py-2.5 px-3 text-right">Valor</th>
-                      <th className="py-2.5 pl-3 text-right">Estado</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--app-border)]">
-                    {recentTransfers.slice(0, 6).map((tr) => (
-                      <tr key={tr.id} className="hover:bg-[var(--app-surface-alt)]/60">
-                        <td className="py-3 pr-3">
-                          <div className="font-medium text-[var(--app-text)]">{tr.recipient_nickname}</div>
-                          <div className="text-xs text-[var(--app-text-muted)]">
-                            {new Date(tr.created_at).toLocaleString('pt-BR')}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-xs text-[var(--app-text-muted)]">
-                          <span className="capitalize">{tr.network}</span> · {tr.token}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono tabular-nums">
-                          <div className="font-medium text-[var(--app-text)]">{formatBrlFromCents(tr.brl_cents)}</div>
-                          <div className="text-xs text-[var(--app-text-muted)]">
-                            {formatTokenUnits(tr.amount_smallest, tr.token_decimals)} {tr.token}
-                          </div>
-                        </td>
-                        <td className="py-3 pl-3 text-right text-xs font-medium">
-                          {tr.status === 'confirmada' ? (
-                            <span className="text-emerald-600 dark:text-emerald-400">Confirmada</span>
-                          ) : tr.status === 'falhou' ? (
-                            <span className="text-red-600 dark:text-red-400">Falhou</span>
+                  {summary && (
+                    <div className="border-t border-[var(--app-border)] pt-3 flex flex-col gap-2 text-xs">
+                      {summary.perNetwork.map(({ networkKey, shortName, entry }) => (
+                        <div key={networkKey} className="flex items-center justify-between gap-2 py-0.5">
+                          <span className="text-[var(--app-text-muted)]">{shortName}</span>
+                          {!entry.supported ? (
+                            <span className="text-[11px] text-[var(--app-text-muted)] opacity-85 text-right">
+                              Não suportado (sem emissor nativo)
+                            </span>
+                          ) : entry.status === 'error' ? (
+                            <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                              Falha ao consultar RPC
+                            </span>
                           ) : (
-                            <span className="text-amber-600 dark:text-amber-400">Pendente</span>
+                            <span className="font-mono font-medium text-[var(--app-text)] tabular-nums">
+                              {entry.formatted} {symbol}
+                            </span>
                           )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
+        </section>
+      )}
+
+      {/* Seção 2: 4 Cards de KPI */}
+      <section aria-label="Indicadores principais" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 items-stretch">
+        <article className="h-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-4 sm:p-5 flex flex-col justify-between gap-2">
+          <h3 className="text-xs font-medium text-[var(--app-text-muted)]">Cotação USD / BRL</h3>
+          <div className="flex flex-col gap-1">
+            <p className="font-mono text-lg sm:text-xl font-semibold text-[var(--app-text)] tabular-nums">
+              {quote ? `R$ ${quote.usdBrl.toFixed(4).replace('.', ',')}` : '—'}
+            </p>
+            <p className="text-[11px] text-[var(--app-text-muted)] tabular-nums">
+              {quote?.circuitBreakerActive ? (
+                <span className="font-medium text-red-600 dark:text-red-400">Bloqueada (circuit breaker)</span>
+              ) : (
+                `${quote?.sources.length ?? 0} fontes · Div. ${quote?.divergencePct.toFixed(2)}%`
+              )}
+            </p>
+          </div>
+        </article>
+
+        <article className="h-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-4 sm:p-5 flex flex-col justify-between gap-2">
+          <h3 className="text-xs font-medium text-[var(--app-text-muted)]">Fatura de Taxas em Aberto</h3>
+          <div className="flex flex-col gap-1">
+            <p className="font-mono text-lg sm:text-xl font-semibold text-[var(--app-text)] tabular-nums">
+              {formatBrlFromCents(openInvoiceBrlCents)}
+            </p>
+            <p className="font-mono text-[11px] text-[var(--app-text-muted)] tabular-nums">
+              {formatUsdFromMicros(openInvoiceUsdMicros)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('invoices')}
+            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--app-accent-fg)] hover:underline self-start cursor-pointer"
+          >
+            Quitar fatura
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </article>
+
+        <article className="h-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-4 sm:p-5 flex flex-col justify-between gap-2">
+          <h3 className="text-xs font-medium text-[var(--app-text-muted)]">Disponível em 24h (Envio)</h3>
+          <div className="flex flex-col gap-1">
+            <p className="font-mono text-lg sm:text-xl font-semibold text-[var(--app-text)] tabular-nums">
+              {formatBrlFromCents(available24h)}
+            </p>
+            <p className="text-[11px] text-[var(--app-text-muted)] tabular-nums">
+              Nível {user.tier} · Teto {limits ? formatBrlFromCents(limits.sendLimits.h24BrlCents) : '—'}
+            </p>
+          </div>
+        </article>
+
+        <article className="h-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-4 sm:p-5 flex flex-col justify-between gap-2">
+          <h3 className="text-xs font-medium text-[var(--app-text-muted)]">Cobranças Pendentes</h3>
+          <div className="flex flex-col gap-1">
+            <p className="font-mono text-lg sm:text-xl font-semibold text-[var(--app-text)] tabular-nums">
+              {pendingChargesCount}
+            </p>
+            <p className="text-[11px] text-[var(--app-text-muted)]">Vínculos mútuos ativos</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('charges')}
+            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--app-accent-fg)] hover:underline self-start cursor-pointer"
+          >
+            Abrir caixa
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </article>
+      </section>
+
+      {/* Seção 3: Ações Rápidas (Grid 2x2 no desktop / 1 col no mobile) */}
+      <section aria-labelledby="actions-heading" className="flex flex-col gap-3">
+        <h2 id="actions-heading" className="font-display text-base font-semibold text-[var(--app-text)]">
+          Ações Rápidas
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigate('send')}
+            className="min-h-[48px] rounded-xl bg-[var(--app-accent)] text-white hover:bg-[var(--app-accent-hover)] px-4 py-3 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5 text-sm font-medium">
+              <ArrowUpRight className="h-4 w-4 shrink-0" />
+              Enviar USDC ou USDT em R$
+            </span>
+            <ChevronRight className="h-4 w-4 opacity-80 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('charges')}
+            className="min-h-[48px] rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] px-4 py-3 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5 text-sm font-medium">
+              <Receipt className="h-4 w-4 text-[var(--app-accent-fg)] shrink-0" />
+              Cobrar usuário vinculado
+            </span>
+            <ChevronRight className="h-4 w-4 text-[var(--app-text-muted)] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('links')}
+            className="min-h-[48px] rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] px-4 py-3 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5 text-sm font-medium">
+              <Link2 className="h-4 w-4 text-[var(--app-accent-fg)] shrink-0" />
+              Novo vínculo
+            </span>
+            <ChevronRight className="h-4 w-4 text-[var(--app-text-muted)] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('contacts')}
+            className="min-h-[48px] rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] px-4 py-3 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5 text-sm font-medium">
+              <Users className="h-4 w-4 text-[var(--app-accent-fg)] shrink-0" />
+              Novo contato
+            </span>
+            <ChevronRight className="h-4 w-4 text-[var(--app-text-muted)] shrink-0" />
+          </button>
         </div>
-      </div>
+      </section>
+
+      {/* Seção 4: Transferências Recentes + Redes Oficiais */}
+      <section aria-labelledby="transfers-heading" className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="transfers-heading" className="font-display text-base font-semibold text-[var(--app-text)]">
+            Transferências Recentes
+          </h2>
+          <button
+            type="button"
+            onClick={() => onNavigate('history')}
+            className="text-xs font-medium text-[var(--app-accent-fg)] hover:underline cursor-pointer"
+          >
+            Ver histórico completo
+          </button>
+        </div>
+
+        {recentTransfers.length === 0 ? (
+          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] py-10 px-6 text-center">
+            <p className="text-sm font-medium text-[var(--app-text)]">Nenhum envio registrado ainda</p>
+            <p className="mt-1 text-xs text-[var(--app-text-muted)]">
+              Cadastre um contato ou utilize um vínculo mútuo para realizar seu primeiro envio em USDC ou USDT.
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate('send')}
+              className="mt-4 inline-flex items-center justify-center min-h-[44px] rounded-lg bg-[var(--app-accent)] px-5 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)] cursor-pointer"
+            >
+              Iniciar primeiro envio
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Lista de cards no Mobile */}
+            <div className="flex flex-col gap-3 lg:hidden">
+              {recentTransfers.slice(0, 6).map((tr) => (
+                <article
+                  key={tr.id}
+                  className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-4 flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-[var(--app-text)] truncate">
+                      {tr.recipient_nickname}
+                    </span>
+                    <span className="font-mono text-sm font-semibold text-[var(--app-text)] tabular-nums shrink-0">
+                      {formatBrlFromCents(tr.brl_cents)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] text-[var(--app-text-muted)] tabular-nums truncate">
+                      {formatTokenUnits(tr.amount_smallest, tr.token_decimals)} {tr.token} · {tr.network} ·{' '}
+                      {new Date(tr.created_at).toLocaleDateString('pt-BR')}
+                    </span>
+                    <span
+                      className={`text-[11px] font-medium px-2 py-0.5 rounded shrink-0 ${
+                        tr.status === 'confirmada'
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                          : tr.status === 'falhou'
+                            ? 'bg-red-500/15 text-red-700 dark:text-red-400'
+                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                      }`}
+                    >
+                      {tr.status === 'confirmada' ? 'Confirmada' : tr.status === 'falhou' ? 'Falhou' : 'Pendente'}
+                    </span>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            {/* Tabela no Desktop */}
+            <div className="hidden lg:block rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] overflow-hidden">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-[var(--app-surface-alt)] border-b border-[var(--app-border)]">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 text-xs font-medium text-[var(--app-text-muted)]">Data / Hora</th>
+                    <th scope="col" className="px-4 py-3 text-xs font-medium text-[var(--app-text-muted)]">Destinatário</th>
+                    <th scope="col" className="px-4 py-3 text-xs font-medium text-[var(--app-text-muted)]">Rede</th>
+                    <th scope="col" className="px-4 py-3 text-xs font-medium text-[var(--app-text-muted)] text-right">Ativo</th>
+                    <th scope="col" className="px-4 py-3 text-xs font-medium text-[var(--app-text-muted)] text-right">Valor em R$</th>
+                    <th scope="col" className="px-4 py-3 text-xs font-medium text-[var(--app-text-muted)] text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--app-border)] text-sm">
+                  {recentTransfers.slice(0, 6).map((tr) => (
+                    <tr key={tr.id} className="hover:bg-[var(--app-surface-alt)]/60 transition-colors">
+                      <td className="px-4 py-3 font-mono text-xs text-[var(--app-text-muted)] tabular-nums">
+                        {new Date(tr.created_at).toLocaleString('pt-BR')}
+                      </td>
+                      <td className="px-4 py-3 font-medium text-[var(--app-text)]">{tr.recipient_nickname}</td>
+                      <td className="px-4 py-3 text-xs text-[var(--app-text-muted)] capitalize">{tr.network}</td>
+                      <td className="px-4 py-3 text-right font-mono text-xs text-[var(--app-text)] tabular-nums">
+                        {formatTokenUnits(tr.amount_smallest, tr.token_decimals)} {tr.token}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-xs font-medium text-[var(--app-text)] tabular-nums">
+                        {formatBrlFromCents(tr.brl_cents)}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <span
+                          className={`text-xs font-medium px-2 py-0.5 rounded ${
+                            tr.status === 'confirmada'
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                              : tr.status === 'falhou'
+                                ? 'bg-red-500/15 text-red-700 dark:text-red-400'
+                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                          }`}
+                        >
+                          {tr.status === 'confirmada' ? 'Confirmada' : tr.status === 'falhou' ? 'Falhou' : 'Pendente'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* Redes e tokens oficiais suportados */}
+      <section className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--app-border)]">
+          <h2 className="text-sm font-semibold text-[var(--app-text)]">Redes e tokens oficiais (Sem bridged)</h2>
+          <span className="text-xs text-[var(--app-text-muted)]">Verificado 27/11/2026</span>
+        </div>
+        <div className="mt-2 divide-y divide-[var(--app-border)] text-xs">
+          {MAINNET_NETWORKS.map((net) => {
+            const tokenNames = Object.values(net.tokens)
+              .map((t) => `${t?.symbol} (${t?.decimals} dec)`)
+              .join(' · ');
+            return (
+              <div key={net.key} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <div>
+                  <span className="font-medium text-[var(--app-text)]">{net.name}</span>
+                  <span className="mx-1.5 text-[var(--app-text-muted)]">/</span>
+                  <span className="text-[var(--app-text-muted)]">Chain {net.chainId}</span>
+                </div>
+                <div className="font-mono text-[var(--app-text)] tabular-nums">{tokenNames}</div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }

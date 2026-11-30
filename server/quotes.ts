@@ -13,6 +13,7 @@ import {
   type QuoteSourceReading,
   formatTokenUnits,
 } from '../shared/types.ts';
+import { getFxMarketStatus } from '../shared/marketHours.ts';
 import { db } from './db.ts';
 
 let lastRefreshTimestampMs = 0;
@@ -273,7 +274,7 @@ export async function refreshQuote(): Promise<QuoteSnapshot> {
   };
 }
 
-export async function getCurrentQuote(): Promise<QuoteSnapshot> {
+export async function getCurrentQuote(now: Date = new Date()): Promise<QuoteSnapshot> {
   const row = db
     .prepare('SELECT * FROM quotes ORDER BY created_at DESC LIMIT 1')
     .get() as
@@ -295,12 +296,13 @@ export async function getCurrentQuote(): Promise<QuoteSnapshot> {
     return refreshQuote();
   }
 
-  const ageSec = Math.floor((Date.now() - new Date(row.created_at).getTime()) / 1000);
-  if (ageSec >= QUOTE_REFRESH_SECONDS && Date.now() - lastRefreshTimestampMs > 15_000) {
+  const market = getFxMarketStatus(now);
+  const ageSec = Math.floor((now.getTime() - new Date(row.created_at).getTime()) / 1000);
+  if (market.isOpen && ageSec >= QUOTE_REFRESH_SECONDS && now.getTime() - lastRefreshTimestampMs > 15_000) {
     return refreshQuote();
   }
 
-  const isStale = ageSec > QUOTE_STALE_SECONDS;
+  const isStale = market.isOpen && ageSec > QUOTE_STALE_SECONDS;
   const sources = JSON.parse(row.sources_json) as QuoteSourceReading[];
   const circuitBreakerActive = Boolean(row.circuit_breaker_active) || isStale;
   const circuitBreakerReason = isStale
@@ -320,7 +322,7 @@ export async function getCurrentQuote(): Promise<QuoteSnapshot> {
     circuitBreakerActive,
     circuitBreakerReason,
     createdAt: row.created_at,
-    nextRefreshSeconds: Math.max(1, QUOTE_REFRESH_SECONDS - ageSec),
+    nextRefreshSeconds: market.isOpen ? Math.max(1, QUOTE_REFRESH_SECONDS - ageSec) : 0,
     staleAfterSeconds: QUOTE_STALE_SECONDS,
   };
 }
@@ -486,8 +488,15 @@ export async function createServerQuoteLock(params: {
 let quoteInterval: ReturnType<typeof setInterval> | null = null;
 export function startQuoteScheduler(): void {
   if (quoteInterval) return;
-  void refreshQuote();
-  quoteInterval = setInterval(() => {
+
+  const hasQuote = Boolean(db.prepare('SELECT 1 FROM quotes LIMIT 1').get());
+  if (!hasQuote || getFxMarketStatus().isOpen) {
     void refreshQuote();
+  }
+
+  quoteInterval = setInterval(() => {
+    if (getFxMarketStatus().isOpen) {
+      void refreshQuote();
+    }
   }, QUOTE_REFRESH_SECONDS * 1000);
 }

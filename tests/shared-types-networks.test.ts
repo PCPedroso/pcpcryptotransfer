@@ -18,6 +18,7 @@ import {
   formatUsdFromMicros,
   parseTokenInputToSmallest,
   shortenAddress,
+  shortenAddressCompact,
 } from '../shared/types.ts';
 
 describe('shared/types — formatação e aritmética de precisão', () => {
@@ -55,6 +56,8 @@ describe('shared/types — formatação e aritmética de precisão', () => {
 
     assert.equal(shortenAddress('0x114917FfEd1f744F45e3040060A5E8BC5471513c'), '0x1149…513c');
     assert.equal(shortenAddress('0x1234'), '0x1234');
+    assert.equal(shortenAddressCompact('0x114917FfEd1f744F45e3040060A5E8BC5471513c'), '0x11...513c');
+    assert.equal(shortenAddressCompact('0x1234'), '0x1234');
   });
 
   it('mantém constantes e metadados de níveis consistentes', () => {

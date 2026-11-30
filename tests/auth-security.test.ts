@@ -26,7 +26,7 @@ import {
   type AuthenticatedRequest,
 } from '../server/auth.ts';
 import { db, initDatabase } from '../server/db.ts';
-import { requireGoogleAuth } from '../server/firebaseAdmin.ts';
+import { requireGoogleAuth, resolveServerFirebaseProjectId } from '../server/firebaseAdmin.ts';
 
 function makeMockRes() {
   const res = {
@@ -328,5 +328,23 @@ describe('server/auth & firebaseAdmin — SIWE, EIP-712, sessões, Google e Admi
     assert.equal(called, false);
     assert.equal(resInvalid.statusCode, 401);
     assert.equal((resInvalid.body as { code: string }).code, 'GOOGLE_AUTH_INVALID');
+  });
+
+  it('resolveServerFirebaseProjectId prioriza VITE_FIREBASE_PROJECT_ID e usa fallback do arquivo', () => {
+    assert.equal(
+      resolveServerFirebaseProjectId(
+        { VITE_FIREBASE_PROJECT_ID: 'vite-proj' },
+        { projectId: 'file-proj' }
+      ),
+      'vite-proj'
+    );
+    assert.equal(
+      resolveServerFirebaseProjectId({}, { projectId: 'file-proj' }),
+      'file-proj'
+    );
+    assert.equal(
+      resolveServerFirebaseProjectId({}, { projectId: 'remixed-project-id' }),
+      null
+    );
   });
 });

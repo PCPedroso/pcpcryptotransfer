@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
-import { getApp, getApps, initializeApp, type App } from 'firebase-admin/app';
+import { getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
 export interface GoogleUserPayload {
@@ -19,26 +19,51 @@ interface FirebaseAppletConfig {
   projectId?: string;
 }
 
-let cachedAdminApp: App | null = null;
+const cachedAdminApps = new Map<string, App>();
 
-function getFirebaseAdminApp(): App | null {
-  if (cachedAdminApp) return cachedAdminApp;
+export function resolveServerFirebaseProjectId(
+  env: Record<string, string | undefined>,
+  configFromFile?: FirebaseAppletConfig | null
+): string | null {
+  const fromEnv = env.VITE_FIREBASE_PROJECT_ID?.trim();
+  if (fromEnv && fromEnv !== 'remixed-project-id') {
+    return fromEnv;
+  }
+  const fromFile = configFromFile?.projectId?.trim();
+  if (fromFile && fromFile !== 'remixed-project-id') {
+    return fromFile;
+  }
+  return null;
+}
 
+function readAppletConfigFile(): FirebaseAppletConfig | null {
   const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
   if (!fs.existsSync(configPath)) {
     return null;
   }
-
   try {
     const raw = fs.readFileSync(configPath, 'utf8');
-    const parsed = JSON.parse(raw) as FirebaseAppletConfig;
-    const projectId = parsed.projectId?.trim();
-    if (!projectId || projectId === 'remixed-project-id') {
-      return null;
-    }
+    return JSON.parse(raw) as FirebaseAppletConfig;
+  } catch {
+    return null;
+  }
+}
 
-    cachedAdminApp = getApps().length ? getApp() : initializeApp({ projectId });
-    return cachedAdminApp;
+function getFirebaseAdminApp(): App | null {
+  const projectId = resolveServerFirebaseProjectId(process.env, readAppletConfigFile());
+  if (!projectId) {
+    return null;
+  }
+
+  const cached = cachedAdminApps.get(projectId);
+  if (cached) return cached;
+
+  try {
+    const appName = `pcp-auth-${projectId}`;
+    const existing = getApps().find((a) => a.name === appName);
+    const adminApp = existing ?? initializeApp({ projectId }, appName);
+    cachedAdminApps.set(projectId, adminApp);
+    return adminApp;
   } catch {
     return null;
   }

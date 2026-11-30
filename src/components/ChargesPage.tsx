@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { AlertTriangle, Check, Copy, Flag, Plus, QrCode, Share2, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, CreditCard, Flag, Info, Plus, QrCode, Share2, X } from 'lucide-react';
 import { MAINNET_NETWORKS, getNetworkConfig, type NetworkKey, type TokenSymbol } from '../../shared/networks.ts';
 import {
   formatBrlFromCents,
   formatTokenUnits,
   parseTokenInputToSmallest,
+  shortenAddress,
   type QuoteLockDTO,
 } from '../../shared/types.ts';
 import { apiRequest } from '../lib/api.ts';
@@ -246,40 +247,68 @@ export function ChargesPage({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-1 rounded-lg bg-[var(--app-surface-alt)] p-1 w-fit">
+    <div className="flex flex-col gap-6">
+      {/* Controle segmentado + botão Nova cobrança */}
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div
+          role="tablist"
+          aria-label="Filtro de cobranças"
+          className="grid grid-cols-3 p-1 rounded-lg bg-[var(--app-surface-alt)] border border-[var(--app-border)] max-w-md w-full"
+        >
           <button
             type="button"
-            onClick={() => setTab('received')}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-              tab === 'received'
-                ? 'bg-[var(--app-surface)] text-[var(--app-text)] shadow-xs'
+            role="tab"
+            aria-selected={!showCreate && tab === 'received'}
+            onClick={() => {
+              setShowCreate(false);
+              setTab('received');
+            }}
+            className={`min-h-[40px] rounded-md px-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              !showCreate && tab === 'received'
+                ? 'bg-[var(--app-surface)] text-[var(--app-text)] border border-[var(--app-border)]'
                 : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
             }`}
           >
-            Caixa de entrada ({receivedCharges.length})
+            Recebidas ({receivedCharges.length})
           </button>
           <button
             type="button"
-            onClick={() => setTab('created')}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-              tab === 'created'
-                ? 'bg-[var(--app-surface)] text-[var(--app-text)] shadow-xs'
+            role="tab"
+            aria-selected={!showCreate && tab === 'created'}
+            onClick={() => {
+              setShowCreate(false);
+              setTab('created');
+            }}
+            className={`min-h-[40px] rounded-md px-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              !showCreate && tab === 'created'
+                ? 'bg-[var(--app-surface)] text-[var(--app-text)] border border-[var(--app-border)]'
                 : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
             }`}
           >
-            Cobranças emitidas ({createdCharges.length})
+            Criadas ({createdCharges.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={showCreate}
+            onClick={() => setShowCreate(true)}
+            className={`min-h-[40px] rounded-md px-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              showCreate
+                ? 'bg-[var(--app-surface)] text-[var(--app-text)] border border-[var(--app-border)]'
+                : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
+            }`}
+          >
+            Nova cobrança
           </button>
         </div>
 
         <button
           type="button"
           onClick={() => setShowCreate((v) => !v)}
-          className="inline-flex items-center gap-2 rounded-lg bg-[var(--app-accent)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] whitespace-nowrap shrink-0"
+          className="hidden sm:inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-[var(--app-accent)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="h-4 w-4" />
-          Nova cobrança
+          {showCreate ? 'Ver lista' : 'Nova cobrança'}
         </button>
       </div>
 
@@ -295,15 +324,25 @@ export function ChargesPage({
       )}
 
       {showCreate && (
-        <form onSubmit={handleCreateCharge} className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 space-y-4">
-          <div className="flex items-center justify-between border-b border-[var(--app-border)] pb-3">
+        <form
+          onSubmit={handleCreateCharge}
+          className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5 lg:p-6 flex flex-col gap-4"
+        >
+          <div className="flex items-start justify-between gap-3 border-b border-[var(--app-border)] pb-3">
             <div>
-              <h3 className="text-base font-semibold text-[var(--app-text)]">Criar cobrança para vínculo ativo</h3>
+              <h3 className="font-display text-base font-semibold text-[var(--app-text)]">
+                Emitir cobrança para vínculo ativo
+              </h3>
               <p className="text-xs text-[var(--app-text-muted)]">
                 Quem cobra paga a taxa (1,00% acumulada em fatura). O pagador quita exatamente o valor cobrado.
               </p>
             </div>
-            <button type="button" onClick={() => setShowCreate(false)} className="text-[var(--app-text-muted)] hover:text-[var(--app-text)]">
+            <button
+              type="button"
+              onClick={() => setShowCreate(false)}
+              className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] rounded-lg text-[var(--app-text-muted)] hover:bg-[var(--app-surface-alt)] hover:text-[var(--app-text)] cursor-pointer"
+              aria-label="Fechar formulário"
+            >
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -314,12 +353,12 @@ export function ChargesPage({
             </p>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-medium text-[var(--app-text-muted)]">Pagador (vínculo mútuo)</label>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-[var(--app-text)]">Pagador (vínculo mútuo)</label>
                 <select
                   value={linkId}
                   onChange={(e) => setLinkId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
+                  className="min-h-[44px] w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
                 >
                   {activeLinks.map((l) => (
                     <option key={l.id} value={l.id}>
@@ -329,47 +368,65 @@ export function ChargesPage({
                 </select>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-[var(--app-text-muted)]">Modo do valor</label>
-                <select
-                  value={valueMode}
-                  onChange={(e) => setValueMode(e.target.value as 'fixed_brl' | 'fixed_token')}
-                  className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
-                >
-                  <option value="fixed_brl">Fixo em R$ (padrão — token travado no pagamento)</option>
-                  <option value="fixed_token">Fixo em token (R$ apenas informativo)</option>
-                </select>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-[var(--app-text)]">Modo de referência</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={valueMode === 'fixed_brl'}
+                    onClick={() => setValueMode('fixed_brl')}
+                    className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      valueMode === 'fixed_brl'
+                        ? 'border-2 border-[var(--app-accent)] bg-[var(--app-accent-soft)] text-[var(--app-accent-fg)]'
+                        : 'border border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-text)]'
+                    }`}
+                  >
+                    Valor em BRL (R$)
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={valueMode === 'fixed_token'}
+                    onClick={() => setValueMode('fixed_token')}
+                    className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      valueMode === 'fixed_token'
+                        ? 'border-2 border-[var(--app-accent)] bg-[var(--app-accent-soft)] text-[var(--app-accent-fg)]'
+                        : 'border border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-text)]'
+                    }`}
+                  >
+                    Token fixo
+                  </button>
+                </div>
               </div>
 
               {valueMode === 'fixed_brl' ? (
-                <div>
-                  <label className="block text-xs font-medium text-[var(--app-text-muted)]">Valor da cobrança em R$</label>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-medium text-[var(--app-text)]">Valor da cobrança (R$)</label>
                   <input
                     type="text"
                     required
                     value={brlText}
                     onChange={(e) => setBrlText(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 font-mono text-sm text-[var(--app-text)]"
+                    className="min-h-[44px] w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 font-mono text-base text-[var(--app-text)] tabular-nums"
                   />
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-xs font-medium text-[var(--app-text-muted)]">Quantidade</label>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-medium text-[var(--app-text)]">Quantidade</label>
                     <input
                       type="text"
                       required
                       value={tokenText}
                       onChange={(e) => setTokenText(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 font-mono text-sm text-[var(--app-text)]"
+                      className="min-h-[44px] w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 font-mono text-base text-[var(--app-text)] tabular-nums"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[var(--app-text-muted)]">Token fixo</label>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-medium text-[var(--app-text)]">Token fixo</label>
                     <select
                       value={fixedToken}
                       onChange={(e) => setFixedToken(e.target.value as TokenSymbol)}
-                      className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
+                      className="min-h-[44px] w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
                     >
                       <option value="USDC">USDC</option>
                       <option value="USDT">USDT</option>
@@ -378,8 +435,8 @@ export function ChargesPage({
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-medium text-[var(--app-text-muted)]">Descrição curta</label>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-[var(--app-text)]">Descrição curta</label>
                 <input
                   type="text"
                   required
@@ -388,19 +445,19 @@ export function ChargesPage({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Ex.: Honorários projeto frontend"
-                  className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
+                  className="min-h-[44px] w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-[var(--app-text-muted)]">Redes aceitas</label>
-                <div className="mt-1.5 flex flex-wrap gap-2">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-[var(--app-text)]">Redes aceitas</label>
+                <div className="flex flex-wrap gap-2">
                   {MAINNET_NETWORKS.map((n) => (
                     <button
                       key={n.key}
                       type="button"
                       onClick={() => toggleNet(n.key)}
-                      className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                      className={`min-h-[36px] rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer ${
                         acceptedNetworks.includes(n.key)
                           ? 'border-[var(--app-accent)] bg-[var(--app-accent-soft)] text-[var(--app-accent-fg)]'
                           : 'border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-text-muted)]'
@@ -412,25 +469,30 @@ export function ChargesPage({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-[var(--app-text-muted)]">Validade (dias)</label>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-[var(--app-text)]">Validade (dias)</label>
                 <input
                   type="number"
                   min={1}
                   max={30}
                   value={validDays}
                   onChange={(e) => setValidDays(Number(e.target.value))}
-                  className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 font-mono text-sm text-[var(--app-text)]"
+                  className="min-h-[44px] w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 font-mono text-sm text-[var(--app-text)]"
                 />
               </div>
 
-              <div className="sm:col-span-2 flex justify-end pt-2">
+              <div className="sm:col-span-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] p-3 flex items-start gap-2 text-xs text-[var(--app-text-muted)]">
+                <Info className="h-4 w-4 text-[var(--app-accent-fg)] shrink-0 mt-0.5" />
+                <span>Taxa 1,00% do cobrador acumulada na fatura mensal após confirmação na rede.</span>
+              </div>
+
+              <div className="sm:col-span-2 flex justify-end pt-1">
                 <button
                   type="submit"
                   disabled={busy}
-                  className="rounded-lg bg-[var(--app-accent)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50"
+                  className="w-full sm:w-auto min-h-[48px] rounded-lg bg-[var(--app-accent)] px-6 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50 cursor-pointer"
                 >
-                  Emitir cobrança privada
+                  Emitir cobrança e QR
                 </button>
               </div>
             </div>
@@ -438,99 +500,108 @@ export function ChargesPage({
         </form>
       )}
 
-      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6">
-        {visibleList.length === 0 ? (
-          <div className="py-12 text-center text-sm text-[var(--app-text-muted)]">
-            {tab === 'received'
-              ? 'Nenhuma cobrança recebida na sua caixa de entrada.'
-              : 'Você ainda não emitiu cobranças.'}
-          </div>
-        ) : (
-          <div className="divide-y divide-[var(--app-border)]">
-            {visibleList.map((ch) => (
-              <div key={ch.id} className="flex flex-col justify-between gap-4 py-4 sm:flex-row sm:items-center">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-[var(--app-text)]">{ch.description_sanitized}</span>
-                    <span className="text-xs text-[var(--app-text-muted)]">·</span>
-                    <span className="text-xs text-[var(--app-text-muted)]">
-                      {ch.role === 'payer' ? 'Cobrado por ' : 'Para '}
-                      <strong className="text-[var(--app-text)]">{ch.peerNickname}</strong>
-                    </span>
-                  </div>
-                  <div className="mt-1 text-xs text-[var(--app-text-muted)]">
-                    Vence em {new Date(ch.expires_at).toLocaleDateString('pt-BR')} · Redes:{' '}
-                    {ch.acceptedNetworks.join(', ')} · Estado:{' '}
-                    <strong
-                      className={
-                        ch.status === 'paga'
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : ch.status === 'pendente'
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-[var(--app-text-muted)]'
-                      }
-                    >
-                      {ch.status}
-                    </strong>
-                  </div>
+      {/* Lista de cobranças em cards responsivos */}
+      {visibleList.length === 0 ? (
+        <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] py-12 px-6 text-center text-sm text-[var(--app-text-muted)]">
+          {tab === 'received'
+            ? 'Nenhuma cobrança recebida na sua caixa de entrada.'
+            : 'Você ainda não emitiu cobranças.'}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {visibleList.map((ch) => (
+            <article
+              key={ch.id}
+              className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5 flex flex-col justify-between gap-4"
+            >
+              <header className="flex items-start justify-between gap-3">
+                <div className="flex flex-col gap-1 min-w-0">
+                  <span className="text-xs text-[var(--app-text-muted)]">
+                    {ch.role === 'payer' ? 'Cobrança recebida · Vínculo mútuo' : 'Cobrança emitida · Vínculo mútuo'}
+                  </span>
+                  <h3 className="font-display text-base font-semibold text-[var(--app-text)] truncate">
+                    {ch.peerNickname}
+                  </h3>
+                  <p className="text-xs text-[var(--app-text-muted)] truncate">{ch.description_sanitized}</p>
+                  <span className="font-mono text-[11px] text-[var(--app-text-muted)] tabular-nums">
+                    {shortenAddress(ch.peerAddress)} · Vence {new Date(ch.expires_at).toLocaleDateString('pt-BR')} ·{' '}
+                    {ch.acceptedNetworks.join(', ')}
+                  </span>
                 </div>
+                <span
+                  className={`text-xs font-medium px-2.5 py-1 rounded-md capitalize shrink-0 ${
+                    ch.status === 'paga'
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                      : ch.status === 'pendente'
+                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                        : 'bg-[var(--app-surface-alt)] text-[var(--app-text-muted)]'
+                  }`}
+                >
+                  {ch.status}
+                </span>
+              </header>
 
-                <div className="flex items-center gap-4 shrink-0">
-                  <div className="text-right font-mono tabular-nums">
-                    {ch.value_mode === 'fixed_brl' && ch.brl_cents ? (
-                      <div className="text-sm font-semibold text-[var(--app-text)]">
-                        {formatBrlFromCents(ch.brl_cents)}
-                      </div>
-                    ) : (
-                      <div className="text-sm font-semibold text-[var(--app-text)]">
-                        {ch.token_amount_smallest
-                          ? `${formatTokenUnits(ch.token_amount_smallest, ch.token_decimals ?? 6)} ${ch.fixed_token}`
-                          : '—'}
-                      </div>
-                    )}
-                    <div className="text-[11px] text-[var(--app-text-muted)]">
-                      {ch.value_mode === 'fixed_brl' ? 'Fixo em R$' : 'Fixo em token'}
-                    </div>
-                  </div>
-
-                  {ch.role === 'payer' && ch.status === 'pendente' && !ch.tx_hash && (
-                    <button
-                      type="button"
-                      onClick={() => void openChargeByPublicId(ch.public_id)}
-                      className="rounded-lg bg-[var(--app-accent)] px-3.5 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)] whitespace-nowrap"
-                    >
-                      Revisar e pagar
-                    </button>
-                  )}
-
-                  {ch.role === 'collector' && (
-                    <button
-                      type="button"
-                      onClick={() => setQrCharge(ch)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] px-3 py-2 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] whitespace-nowrap"
-                    >
-                      <QrCode className="h-3.5 w-3.5" />
-                      QR / Link
-                    </button>
-                  )}
+              <div className="p-3.5 rounded-lg bg-[var(--app-surface-alt)] border border-[var(--app-border)] flex items-center justify-between gap-3">
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[11px] text-[var(--app-text-muted)]">
+                    {ch.value_mode === 'fixed_brl' ? 'Valor fixado em BRL' : 'Valor fixado em token'}
+                  </span>
+                  <span className="font-mono text-xl font-semibold text-[var(--app-text)] tabular-nums">
+                    {ch.value_mode === 'fixed_brl' && ch.brl_cents
+                      ? formatBrlFromCents(ch.brl_cents)
+                      : ch.token_amount_smallest
+                        ? `${formatTokenUnits(ch.token_amount_smallest, ch.token_decimals ?? 6)} ${ch.fixed_token}`
+                        : '—'}
+                  </span>
+                </div>
+                <div className="text-right text-xs text-[var(--app-text-muted)]">
+                  {ch.acceptedTokens.join(' / ')}
                 </div>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                {ch.role === 'payer' && ch.status === 'pendente' && !ch.tx_hash && (
+                  <button
+                    type="button"
+                    onClick={() => void openChargeByPublicId(ch.public_id)}
+                    className="flex-1 inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-[var(--app-accent)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)] whitespace-nowrap cursor-pointer"
+                  >
+                    <CreditCard className="h-4 w-4" />
+                    Revisar e pagar
+                  </button>
+                )}
+
+                {ch.role === 'collector' && (
+                  <button
+                    type="button"
+                    onClick={() => setQrCharge(ch)}
+                    className="flex-1 inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-2 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] whitespace-nowrap cursor-pointer"
+                  >
+                    <QrCode className="h-4 w-4" />
+                    Copiar link / QR
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
 
       {qrCharge && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <div className="w-full max-w-md rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 space-y-4">
             <div className="flex items-start justify-between">
               <div>
-                <h3 className="text-base font-semibold text-[var(--app-text)]">QR Code e Link da Cobrança</h3>
+                <h3 className="font-display text-base font-semibold text-[var(--app-text)]">QR Code e Link da Cobrança</h3>
                 <p className="text-xs text-[var(--app-text-muted)]">
                   O QR contém exclusivamente a URL oficial do app (nunca endereço cru EIP-681).
                 </p>
               </div>
-              <button type="button" onClick={() => setQrCharge(null)} className="text-[var(--app-text-muted)] hover:text-[var(--app-text)]">
+              <button
+                type="button"
+                onClick={() => setQrCharge(null)}
+                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center text-[var(--app-text-muted)] hover:text-[var(--app-text)] cursor-pointer"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -551,7 +622,7 @@ export function ChargesPage({
                   setCopiedUrl(true);
                   setTimeout(() => setCopiedUrl(false), 2000);
                 }}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--app-border)] px-3 py-2 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)]"
+                className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--app-border)] px-3 py-2 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] cursor-pointer"
               >
                 {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
                 {copiedUrl ? 'Copiado' : 'Copiar link'}
@@ -566,7 +637,7 @@ export function ChargesPage({
                       url: `${window.location.origin}/?charge=${qrCharge.public_id}`,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--app-accent)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)]"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg bg-[var(--app-accent)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)] cursor-pointer"
                 >
                   <Share2 className="h-3.5 w-3.5" />
                   Compartilhar
@@ -582,7 +653,7 @@ export function ChargesPage({
           <div className="w-full max-w-lg rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 space-y-4">
             <div className="flex items-start justify-between border-b border-[var(--app-border)] pb-3">
               <div>
-                <h3 className="text-base font-semibold text-[var(--app-text)]">Pagar cobrança vinculada</h3>
+                <h3 className="font-display text-base font-semibold text-[var(--app-text)]">Pagar cobrança vinculada</h3>
                 <p className="text-xs text-[var(--app-text-muted)]">
                   Cobrador (apelido definido por você): <strong className="text-[var(--app-text)]">{payingCharge.collectorNickname}</strong>
                 </p>
@@ -593,7 +664,7 @@ export function ChargesPage({
                   setPayingCharge(null);
                   setPayIntent(null);
                 }}
-                className="text-[var(--app-text-muted)] hover:text-[var(--app-text)]"
+                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center text-[var(--app-text-muted)] hover:text-[var(--app-text)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -637,7 +708,7 @@ export function ChargesPage({
                     setPayNet(e.target.value as NetworkKey);
                     setPayIntent(null);
                   }}
-                  className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)]"
                 >
                   {payingCharge.acceptedNetworks.map((n) => (
                     <option key={n} value={n}>
@@ -655,7 +726,7 @@ export function ChargesPage({
                     setPayTok(e.target.value as TokenSymbol);
                     setPayIntent(null);
                   }}
-                  className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)] disabled:opacity-60"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)] disabled:opacity-60"
                 >
                   {payingCharge.acceptedTokens.map((t) => (
                     <option key={t} value={t}>
@@ -704,7 +775,7 @@ export function ChargesPage({
                 type="button"
                 disabled={busy}
                 onClick={handleReportAndBlock}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-2 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-2 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer"
               >
                 <Flag className="h-3.5 w-3.5" />
                 Denunciar e bloquear
@@ -715,7 +786,7 @@ export function ChargesPage({
                   type="button"
                   disabled={busy}
                   onClick={handleGeneratePayIntent}
-                  className="rounded-lg bg-[var(--app-accent)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50"
+                  className="min-h-[44px] rounded-lg bg-[var(--app-accent)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50 cursor-pointer"
                 >
                   {busy ? 'Simulando...' : 'Calcular e travar cotação'}
                 </button>
@@ -724,7 +795,7 @@ export function ChargesPage({
                   type="button"
                   disabled={busy}
                   onClick={handleSignChargePayment}
-                  className="rounded-lg bg-[var(--app-accent)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50"
+                  className="min-h-[44px] rounded-lg bg-[var(--app-accent)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50 cursor-pointer"
                 >
                   {busy ? 'Assinando...' : 'Assinar e pagar agora'}
                 </button>

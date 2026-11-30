@@ -20,12 +20,20 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import defaultFirebaseConfig from '../../firebase-applet-config.json';
 import { NETWORK_LIST, type NetworkKey, type TokenSymbol } from '../../shared/networks.ts';
+import { resolveClientFirebaseConfig, type ClientFirebaseEnv } from './firebaseConfig.ts';
 import type { WalletProviderKind } from './wallet.ts';
 
+const firebaseConfig = resolveClientFirebaseConfig(
+  (import.meta.env ?? {}) as ClientFirebaseEnv,
+  defaultFirebaseConfig
+);
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db =
+  firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== '(default)'
+    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+    : getFirestore(app);
 export const auth = getAuth(app);
 
 export const googleProvider = new GoogleAuthProvider();
