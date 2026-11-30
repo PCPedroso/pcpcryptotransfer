@@ -6,7 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import type { AddressInfo } from 'node:net';
 import type { NextFunction, Request, Response } from 'express';
 import { privateKeyToAccount } from 'viem/accounts';
-import { createApiApp } from '../server.ts';
+import { createApiApp, getDisabledHmrClientScript } from '../server.ts';
 import {
   LASTRO_EIP712_DOMAIN,
   LINK_ACCEPT_TYPES,
@@ -876,5 +876,39 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
     assert.equal(sandboxAllowedRestore.data.restrictedByAdmin, false);
     assert.ok(sandboxAllowedRestore.data.token);
     assert.equal(sandboxAllowedRestore.data.user?.isSandbox, true);
+  });
+
+  it('gera shim de /@vite/client sem WebSocket para dev com HMR desabilitado', () => {
+    const script = getDisabledHmrClientScript();
+    assert.equal(script.includes('WebSocket'), false);
+    assert.equal(script.includes('import "/@vite/env";'), true);
+    assert.equal(script.includes('export function updateStyle('), true);
+    assert.equal(script.includes('export function removeStyle('), true);
+    assert.equal(script.includes('export function createHotContext('), true);
+    assert.equal(script.includes('export function injectQuery('), true);
+    assert.equal(script.includes('export class ErrorOverlay'), true);
+
+    const executableBody = script
+      .replace('import "/@vite/env";', '')
+      .replace(/export\s+(?=(function|class)\s+)/g, '');
+    const factory = new Function(
+      `${executableBody}\nreturn { updateStyle, removeStyle, createHotContext, injectQuery, ErrorOverlay };`
+    );
+    const exportsObj = factory() as {
+      updateStyle: (...args: unknown[]) => void;
+      removeStyle: (...args: unknown[]) => void;
+      createHotContext: () => { accept: () => void; data: Record<string, unknown> };
+      injectQuery: (url: string, query: string) => string;
+      ErrorOverlay: new () => object;
+    };
+
+    assert.equal(typeof exportsObj.updateStyle, 'function');
+    assert.equal(typeof exportsObj.removeStyle, 'function');
+    assert.equal(exportsObj.injectQuery('/src/App.tsx?t=123#top', 'import'), '/src/App.tsx?import&t=123#top');
+    assert.equal(exportsObj.injectQuery('https://example.com/a.js', 'import'), 'https://example.com/a.js');
+    const hotCtx = exportsObj.createHotContext();
+    assert.deepEqual(hotCtx.data, {});
+    assert.doesNotThrow(() => hotCtx.accept());
+    assert.ok(new exportsObj.ErrorOverlay());
   });
 });
