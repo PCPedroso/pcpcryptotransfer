@@ -39,20 +39,29 @@ export function LimitsPage({ limits, tierPolicies }: Props) {
       <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6">
         <div className="flex items-start gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)]">
-            <Wallet className={`h-4 w-4 ${TIER_WALLET_STYLES[currentTier].iconClass}`} aria-hidden="true" />
+            <Wallet
+              className={`h-4 w-4 ${limits ? TIER_WALLET_STYLES[currentTier].iconClass : 'text-[var(--app-text-muted)]'}`}
+              aria-hidden="true"
+            />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-semibold text-[var(--app-text)]">
-                Seu nível atual: {TIER_CYCLE_META[currentTier].label}
+                {limits
+                  ? `Seu nível atual: ${TIER_CYCLE_META[currentTier].label}`
+                  : 'Níveis de conta e limites operacionais'}
               </h2>
-              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-alt)] px-2 py-0.5 text-[11px] font-medium text-[var(--app-text-muted)]">
-                <Wallet className={`h-3 w-3 ${TIER_WALLET_STYLES[currentTier].iconClass}`} aria-hidden="true" />
-                Ícone {TIER_WALLET_STYLES[currentTier].colorLabel}
-              </span>
+              {limits && (
+                <span className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-alt)] px-2 py-0.5 text-[11px] font-medium text-[var(--app-text-muted)]">
+                  <Wallet className={`h-3 w-3 ${TIER_WALLET_STYLES[currentTier].iconClass}`} aria-hidden="true" />
+                  Ícone {TIER_WALLET_STYLES[currentTier].colorLabel}
+                </span>
+              )}
             </div>
             <p className="mt-1 text-xs text-[var(--app-text-muted)]">
-              Os limites controlam exclusivamente o uso da interface PCP Crypto Transfer, não o seu patrimônio: como o sistema é não custodial, sua carteira continua livre na blockchain.
+              {limits
+                ? 'Os limites controlam exclusivamente o uso da interface PCP Crypto Transfer, não o seu patrimônio: como o sistema é não custodial, sua carteira continua livre na blockchain.'
+                : 'Conecte sua carteira para acompanhar seu consumo pessoal em tempo real. Toda nova carteira inicia no nível N0 (sem KYC).'}
             </p>
           </div>
         </div>

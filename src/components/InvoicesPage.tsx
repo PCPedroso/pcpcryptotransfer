@@ -41,7 +41,7 @@ export interface FeeEntryItem {
 }
 
 interface Props {
-  wallet: ConnectedWalletState;
+  wallet?: ConnectedWalletState | null;
   invoices: InvoiceItem[];
   feeEntries: FeeEntryItem[];
   reconciliation: {
@@ -65,7 +65,7 @@ const STEP_UP_TYPES = {
 } as const;
 
 export function InvoicesPage({
-  wallet,
+  wallet = null,
   invoices,
   feeEntries,
   reconciliation,
@@ -97,6 +97,10 @@ export function InvoicesPage({
     : 0;
 
   function openSettleModal(inv: InvoiceItem) {
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para quitar faturas.');
+      return;
+    }
     const remaining = Math.max(100, inv.total_brl_cents - inv.paid_brl_cents);
     setPayingInv(inv);
     setPayBrlText((remaining / 100).toFixed(2).replace('.', ','));
@@ -108,6 +112,10 @@ export function InvoicesPage({
   async function handleSettle(e: React.FormEvent) {
     e.preventDefault();
     if (!payingInv) return;
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para assinar a quitação.');
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
@@ -297,7 +305,9 @@ export function InvoicesPage({
 
         {invoices.length === 0 ? (
           <div className="py-10 text-center text-sm text-[var(--app-text-muted)]">
-            Nenhuma fatura gerada ainda. Taxas só são lançadas quando envios ou cobranças confirmam na rede.
+            {wallet
+              ? 'Nenhuma fatura gerada ainda. Taxas só são lançadas quando envios ou cobranças confirmam na rede.'
+              : 'Conecte sua carteira Web3 para visualizar faturas de taxas associadas ao seu endereço.'}
           </div>
         ) : (
           <div className="mt-2 divide-y divide-[var(--app-border)]">

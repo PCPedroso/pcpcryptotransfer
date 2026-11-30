@@ -37,7 +37,7 @@ export interface ChargeItem {
 }
 
 interface Props {
-  wallet: ConnectedWalletState;
+  wallet?: ConnectedWalletState | null;
   links: LinkItem[];
   charges: ChargeItem[];
   initialChargePublicId?: string | null;
@@ -45,7 +45,7 @@ interface Props {
 }
 
 export function ChargesPage({
-  wallet,
+  wallet = null,
   links,
   charges,
   initialChargePublicId,
@@ -104,12 +104,16 @@ export function ChargesPage({
   }, [activeLinks, linkId]);
 
   useEffect(() => {
-    if (initialChargePublicId) {
+    if (initialChargePublicId && wallet) {
       void openChargeByPublicId(initialChargePublicId);
     }
-  }, [initialChargePublicId]);
+  }, [initialChargePublicId, wallet]);
 
   async function openChargeByPublicId(publicId: string) {
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para visualizar e pagar esta cobrança.');
+      return;
+    }
     setError(null);
     try {
       const res = await apiRequest<{ charge: NonNullable<typeof payingCharge> }>(
@@ -127,6 +131,10 @@ export function ChargesPage({
 
   async function handleCreateCharge(e: React.FormEvent) {
     e.preventDefault();
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para emitir cobranças.');
+      return;
+    }
     setError(null);
     setFeedback(null);
     setBusy(true);
@@ -161,6 +169,10 @@ export function ChargesPage({
 
   async function handleGeneratePayIntent() {
     if (!payingCharge) return;
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para preparar o pagamento.');
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
@@ -181,6 +193,10 @@ export function ChargesPage({
 
   async function handleSignChargePayment() {
     if (!payingCharge || !payIntent) return;
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para assinar o pagamento.');
+      return;
+    }
     if (payingCharge.isFirstChargeOnLink && !confirmFirstCharge) {
       setError('Confirme que reconhece esta primeira cobrança deste vínculo.');
       return;
@@ -214,6 +230,10 @@ export function ChargesPage({
 
   async function handleReportAndBlock() {
     if (!payingCharge) return;
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para registrar denúncia.');
+      return;
+    }
     setBusy(true);
     try {
       await apiRequest('/reports', {
@@ -312,6 +332,12 @@ export function ChargesPage({
         </button>
       </div>
 
+      {initialChargePublicId && !wallet && (
+        <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-4 text-xs text-[var(--app-text-muted)]">
+          <strong className="text-[var(--app-text)]">Link de cobrança detectado:</strong> conecte a carteira vinculada do pagador pelo topo da tela para visualizar os detalhes e quitar com segurança.
+        </div>
+      )}
+
       {error && (
         <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs font-medium text-red-700 dark:text-red-300">
           {error}
@@ -347,7 +373,13 @@ export function ChargesPage({
             </button>
           </div>
 
-          {activeLinks.length === 0 ? (
+          {!wallet ? (
+            <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] p-4">
+              <p className="text-xs text-[var(--app-text-muted)]">
+                Conecte sua carteira Web3 pelo topo da tela para selecionar um vínculo mútuo ativo e emitir cobranças com QR Code oficial.
+              </p>
+            </div>
+          ) : activeLinks.length === 0 ? (
             <p className="text-sm text-amber-600 dark:text-amber-400">
               Você precisa de pelo menos um vínculo mútuo ativo para emitir cobranças.
             </p>
@@ -503,9 +535,11 @@ export function ChargesPage({
       {/* Lista de cobranças em cards responsivos */}
       {visibleList.length === 0 ? (
         <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] py-12 px-6 text-center text-sm text-[var(--app-text-muted)]">
-          {tab === 'received'
-            ? 'Nenhuma cobrança recebida na sua caixa de entrada.'
-            : 'Você ainda não emitiu cobranças.'}
+          {!wallet
+            ? 'Conecte sua carteira Web3 para visualizar cobranças recebidas e emitidas nos seus vínculos.'
+            : tab === 'received'
+              ? 'Nenhuma cobrança recebida na sua caixa de entrada.'
+              : 'Você ainda não emitiu cobranças.'}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

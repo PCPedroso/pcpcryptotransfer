@@ -31,14 +31,10 @@ export function DesktopSidebar({
   function renderNavButton(item: DesktopSidebarNavItem) {
     const Icon = item.icon;
     const active = activeSection === item.id;
-    const requiresWallet = item.id !== 'settings' && item.id !== 'admin';
-    const locked = requiresWallet && !hasAuthenticatedWallet;
-    const hasPendingBadge = item.id === 'charges' && pendingChargesCount > 0;
+    const hasPendingBadge = hasAuthenticatedWallet && item.id === 'charges' && pendingChargesCount > 0;
     const accessibleLabel = hasPendingBadge
       ? `${item.label} (${pendingChargesCount} pendente${pendingChargesCount > 1 ? 's' : ''})`
-      : locked
-        ? `${item.label} (requer carteira)`
-        : item.label;
+      : item.label;
 
     return (
       <button
@@ -70,8 +66,6 @@ export function DesktopSidebar({
           <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[var(--app-accent-soft)] font-mono text-[11px] font-semibold text-[var(--app-accent-fg)] tabular-nums">
             {pendingChargesCount}
           </span>
-        ) : !collapsed && locked ? (
-          <span className="text-[10px] font-medium text-[var(--app-text-muted)] opacity-75">SIWE</span>
         ) : collapsed && hasPendingBadge ? (
           <span className="absolute top-1.5 right-2.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-[var(--app-accent)] font-mono text-[10px] font-semibold text-white tabular-nums">
             {pendingChargesCount}

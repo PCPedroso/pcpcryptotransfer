@@ -7,10 +7,13 @@ import { ArrowUpRight, LayoutDashboard, Receipt, Settings } from 'lucide-react';
 import { AdminPage } from '../src/components/AdminPage.tsx';
 import { ChargesPage } from '../src/components/ChargesPage.tsx';
 import { ConnectWalletModal } from '../src/components/ConnectWalletModal.tsx';
+import { ContactsPage } from '../src/components/ContactsPage.tsx';
 import { DesktopSidebar } from '../src/components/DesktopSidebar.tsx';
 import { GoogleLoginGate } from '../src/components/GoogleLoginGate.tsx';
+import { HistoryPage } from '../src/components/HistoryPage.tsx';
 import { InvoicesPage } from '../src/components/InvoicesPage.tsx';
 import { LimitsPage } from '../src/components/LimitsPage.tsx';
+import { LinksPage } from '../src/components/LinksPage.tsx';
 import { OverviewPage } from '../src/components/OverviewPage.tsx';
 import { computeCountdownArc, QuoteCountdownRing } from '../src/components/QuoteCountdownRing.tsx';
 import { SendPage } from '../src/components/SendPage.tsx';
@@ -539,5 +542,134 @@ describe('src/components — renderização segura e regras de autorização na 
     assert.match(collapsedHtml, /aria-label="Administração"/);
     assert.doesNotMatch(collapsedHtml, />Visão Geral</);
     assert.match(collapsedHtml, /lg:w-\[72px\]/);
+  });
+
+  it('todas as telas e DesktopSidebar renderizam com segurança sem carteira conectada', () => {
+    const sidebarNoWallet = renderToStaticMarkup(
+      createElement(DesktopSidebar, {
+        primaryItems: [
+          { id: 'overview', label: 'Visão Geral', icon: LayoutDashboard },
+          { id: 'send', label: 'Enviar', icon: ArrowUpRight },
+          { id: 'charges', label: 'Cobranças', icon: Receipt },
+        ],
+        secondaryItems: [{ id: 'admin', label: 'Administração', icon: Settings }],
+        activeSection: 'overview',
+        collapsed: false,
+        hasAuthenticatedWallet: false,
+        pendingChargesCount: 3,
+        onSelectSection: () => {},
+        onToggleCollapse: () => {},
+      })
+    );
+    assert.doesNotMatch(sidebarNoWallet, />SIWE</);
+    assert.doesNotMatch(sidebarNoWallet, />3</);
+
+    const overviewNoWallet = renderToStaticMarkup(
+      createElement(OverviewPage, {
+        user: null,
+        quote: sampleQuote,
+        limits: null,
+        pendingChargesCount: 0,
+        openInvoiceBrlCents: 0,
+        openInvoiceUsdMicros: 0,
+        recentTransfers: [],
+        onNavigate: () => {},
+      })
+    );
+    assert.match(overviewNoWallet, /Saldos da carteira \(USDC e USDT\)/);
+    assert.doesNotMatch(overviewNoWallet, /Conectar carteira/);
+    assert.match(overviewNoWallet, /R\$ 5,56|5,5600/);
+
+    const sendNoWallet = renderToStaticMarkup(
+      createElement(SendPage, {
+        wallet: null,
+        contacts: [],
+        quote: sampleQuote,
+        limits: null,
+        onSuccessNavigateHistory: () => {},
+        onRefreshData: async () => {},
+      })
+    );
+    assert.match(sendNoWallet, /Modo simulação/);
+    assert.match(sendNoWallet, /Rede para simulação/);
+    assert.doesNotMatch(sendNoWallet, /Conectar carteira para enviar/);
+    assert.match(sendNoWallet, /Revisar envio e travar cotação/);
+
+    const chargesNoWallet = renderToStaticMarkup(
+      createElement(ChargesPage, {
+        wallet: null,
+        links: [],
+        charges: [],
+        initialChargePublicId: 'pub-link-1',
+        onRefresh: async () => {},
+      })
+    );
+    assert.match(chargesNoWallet, /Link de cobrança detectado/);
+    assert.match(chargesNoWallet, /Conecte sua carteira Web3 para visualizar cobranças/);
+    assert.doesNotMatch(chargesNoWallet, /Conectar carteira/);
+
+    const linksNoWallet = renderToStaticMarkup(
+      createElement(LinksPage, {
+        wallet: null,
+        links: [],
+        onRefresh: async () => {},
+      })
+    );
+    assert.match(linksNoWallet, /Gerar QR e link de convite/);
+    assert.match(linksNoWallet, /Conecte sua carteira Web3 pelo topo da tela/);
+    assert.doesNotMatch(linksNoWallet, /Conectar carteira para gerar convite/);
+
+    const contactsNoWallet = renderToStaticMarkup(
+      createElement(ContactsPage, {
+        wallet: null,
+        contacts: [],
+        onRefresh: async () => {},
+      })
+    );
+    assert.match(contactsNoWallet, /Assinar e salvar contato/);
+    assert.match(contactsNoWallet, /Conecte sua carteira Web3 pelo topo da tela/);
+    assert.doesNotMatch(contactsNoWallet, /Conectar carteira para salvar contato/);
+
+    const invoicesNoWallet = renderToStaticMarkup(
+      createElement(InvoicesPage, {
+        wallet: null,
+        invoices: [],
+        feeEntries: [],
+        reconciliation: null,
+        limits: null,
+        quote: sampleQuote,
+        onRefresh: async () => {},
+      })
+    );
+    assert.match(invoicesNoWallet, /Conecte sua carteira Web3 para visualizar faturas/);
+
+    const limitsNoWallet = renderToStaticMarkup(
+      createElement(LimitsPage, {
+        limits: null,
+        tierPolicies: [
+          {
+            tier: 'N0',
+            family: 'send',
+            per_op_brl_cents: 30000,
+            h24_brl_cents: 50000,
+            d30_brl_cents: 200000,
+          },
+        ],
+      })
+    );
+    assert.match(limitsNoWallet, /Níveis de conta e limites operacionais/);
+    assert.match(limitsNoWallet, /R\$\s*300,00/);
+
+    const historyNoWallet = renderToStaticMarkup(
+      createElement(HistoryPage, {
+        hasWallet: false,
+        transfers: [],
+        charges: [],
+      })
+    );
+    assert.match(historyNoWallet, /Conecte sua carteira Web3 pelo topo da tela para consultar o histórico/);
+    assert.match(historyNoWallet, /Exportar CSV/);
+    assert.doesNotMatch(historyNoWallet, /Conectar carteira/);
+    assert.doesNotMatch(historyNoWallet, /Conectar p\/ CSV/);
   });
 });

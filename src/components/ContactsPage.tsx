@@ -20,7 +20,7 @@ export interface ContactItem {
 
 interface Props {
   firebaseUid?: string;
-  wallet: ConnectedWalletState;
+  wallet?: ConnectedWalletState | null;
   contacts: ContactItem[];
   onRefresh: () => Promise<void>;
 }
@@ -34,7 +34,12 @@ const STEP_UP_TYPES = {
   ],
 } as const;
 
-export function ContactsPage({ firebaseUid, wallet, contacts, onRefresh }: Props) {
+export function ContactsPage({
+  firebaseUid,
+  wallet = null,
+  contacts,
+  onRefresh,
+}: Props) {
   const [nickname, setNickname] = useState('');
   const [address, setAddress] = useState('');
   const [network, setNetwork] = useState<NetworkKey>('base');
@@ -52,6 +57,10 @@ export function ContactsPage({ firebaseUid, wallet, contacts, onRefresh }: Props
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!wallet) {
+      setScreeningInfo(null);
+      return;
+    }
     const trimmed = address.trim();
     if (trimmed.length < 40) {
       setScreeningInfo(null);
@@ -69,12 +78,16 @@ export function ContactsPage({ firebaseUid, wallet, contacts, onRefresh }: Props
       }
     }, 300);
     return () => clearTimeout(timer);
-  }, [address]);
+  }, [address, wallet]);
 
   async function handleAddContact(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para assinar EIP-712 e salvar o contato.');
+      return;
+    }
     if (!confirmMultiChainWarning) {
       setError('Confirme que o endereço pertence ao destinatário nesta rede específica.');
       return;
@@ -145,6 +158,10 @@ export function ContactsPage({ firebaseUid, wallet, contacts, onRefresh }: Props
   }
 
   async function handleDelete(id: string) {
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para remover contatos.');
+      return;
+    }
     setError(null);
     try {
       await apiRequest(`/contacts/${id}`, { method: 'DELETE' });
@@ -255,10 +272,17 @@ export function ContactsPage({ firebaseUid, wallet, contacts, onRefresh }: Props
           {error && <p className="text-xs font-medium text-red-600 dark:text-red-400">{error}</p>}
           {successMsg && <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">{successMsg}</p>}
 
+          {!wallet && (
+            <p className="text-xs text-[var(--app-text-muted)]">
+              Conecte sua carteira Web3 pelo topo da tela para assinar via EIP-712 e cadastrar contatos.
+            </p>
+          )}
+
           <button
             type="submit"
-            disabled={submitting || (screeningInfo !== null && !screeningInfo.valid)}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50"
+            disabled={!wallet || submitting || (screeningInfo !== null && !screeningInfo.valid)}
+            title={!wallet ? 'Conecte sua carteira pelo topo da tela para salvar contato' : undefined}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             {submitting ? 'Assinando EIP-712...' : 'Assinar e salvar contato'}
@@ -280,7 +304,9 @@ export function ContactsPage({ firebaseUid, wallet, contacts, onRefresh }: Props
 
           {contacts.length === 0 ? (
             <div className="py-12 text-center text-sm text-[var(--app-text-muted)]">
-              Nenhum contato cadastrado ainda. Adicione um destinatário ao lado ou aceite um vínculo mútuo.
+              {wallet
+                ? 'Nenhum contato cadastrado ainda. Adicione um destinatário ao lado ou aceite um vínculo mútuo.'
+                : 'Conecte sua carteira Web3 para consultar e cadastrar contatos com assinatura EIP-712.'}
             </div>
           ) : (
             <div className="mt-2 divide-y divide-[var(--app-border)]">

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bell,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   FileText,
@@ -716,6 +715,15 @@ export default function App() {
   useEffect(() => {
     if (!firebaseUser) return;
     void loadQuote();
+    void apiRequest<{ tierPolicies: TierPolicyRow[] }>('/policies/public')
+      .then((res) => {
+        if (Array.isArray(res.tierPolicies)) {
+          setTierPolicies(res.tierPolicies);
+        }
+      })
+      .catch(() => {
+        // ignora erro transitório ao buscar políticas públicas
+      });
 
     const syncMarketStatus = () => {
       const next = getFxMarketStatus();
@@ -782,15 +790,28 @@ export default function App() {
     return () => clearInterval(timer);
   }, [user, syncReady, loadUserWorkspace]);
 
+  function clearWalletWorkspaceState() {
+    setSyncReady(false);
+    setWallet(null);
+    setUser(null);
+    setLimits(null);
+    setContacts([]);
+    setLinks([]);
+    setCharges([]);
+    setTransfers([]);
+    setInvoices([]);
+    setFeeEntries([]);
+    setReconciliation(null);
+    setNotifications([]);
+    setWalletBalances([]);
+  }
+
   function handleDisconnect() {
     autoReconnectAttemptedRef.current = true;
     void apiRequest('/auth/disconnect-wallet', { method: 'POST' }).catch(() => {});
     void apiRequest('/auth/logout', { method: 'POST' }).catch(() => {});
     setSessionToken(null);
-    setSyncReady(false);
-    setWallet(null);
-    setUser(null);
-    setLimits(null);
+    clearWalletWorkspaceState();
   }
 
   const linkedWalletIsSandbox =
@@ -800,14 +821,6 @@ export default function App() {
   function handleSelectSection(nextSection: FullSection) {
     setSection(nextSection);
     setMobileMenuOpen(false);
-    if (nextSection === 'settings' || nextSection === 'admin' || (wallet && user)) {
-      return;
-    }
-    if (linkedWallet && !linkedWalletRestrictedByAdmin && !reconnectingLinked) {
-      void handleReconnectLinkedWallet(linkedWallet);
-    } else {
-      setConnectModalOpen(true);
-    }
   }
 
   async function handleUnlinkWallet() {
@@ -824,13 +837,11 @@ export default function App() {
     setSessionToken(null);
     setIsAdminSession(false);
     setAdminSource(null);
-    setSyncReady(false);
-    setWallet(null);
     setLinkedWallet(null);
     setLinkedWalletDetected(false);
     setReconnectError(null);
-    setUser(null);
-    setLimits(null);
+    setTierPolicies([]);
+    clearWalletWorkspaceState();
     await signOutGoogle();
   }
 
@@ -1321,7 +1332,54 @@ export default function App() {
         />
 
         {/* Conteúdo */}
-        <main className="flex-1 px-4 lg:px-8 py-6 pb-24 lg:pb-10 max-w-[1160px] w-full mx-auto">
+        <main className="flex-1 px-4 lg:px-8 py-6 pb-24 lg:pb-10 max-w-[1160px] w-full mx-auto flex flex-col gap-5">
+          {section !== 'settings' && section !== 'admin' && !restoringSession && (!wallet || !user) && (
+            <div
+              role="status"
+              className="rounded-xl border border-amber-500/40 dark:border-amber-400/35 bg-amber-500/10 px-4 py-3.5 sm:px-5 sm:py-4 flex items-start sm:items-center gap-3.5"
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                <Wallet className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-0.5">
+                {linkedWallet && !linkedWalletRestrictedByAdmin ? (
+                  <>
+                    <div className="text-sm font-semibold text-amber-950 dark:text-amber-100">
+                      Modo visualização · Carteira vinculada desconectada (
+                      <span className="font-mono">{shortenAddress(linkedWallet.address)}</span>)
+                    </div>
+                    <p className="text-xs sm:text-[13px] leading-relaxed text-amber-900 dark:text-amber-200/90">
+                      {reconnectError
+                        ? `${reconnectError} `
+                        : 'Você pode navegar livremente por todas as telas. '}
+                      Para consultar saldos ou assinar operações, clique no botão da carteira no topo da tela.
+                    </p>
+                  </>
+                ) : linkedWalletRestrictedByAdmin ? (
+                  <>
+                    <div className="text-sm font-semibold text-amber-950 dark:text-amber-100">
+                      Modo visualização · Carteira Sandbox restrita a administradores
+                    </div>
+                    <p className="text-xs sm:text-[13px] leading-relaxed text-amber-900 dark:text-amber-200/90">
+                      Conecte uma carteira Web3 real pelo botão{' '}
+                      <strong className="font-semibold text-amber-950 dark:text-white">Conectar</strong> no topo da tela para operar.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-sm font-semibold text-amber-950 dark:text-amber-100">
+                      Modo visualização sem carteira conectada
+                    </div>
+                    <p className="text-xs sm:text-[13px] leading-relaxed text-amber-900 dark:text-amber-200/90">
+                      Você pode navegar por todas as telas, simular valores e consultar limites. Para ver seus saldos ou assinar operações, clique em{' '}
+                      <strong className="font-semibold text-amber-950 dark:text-white">Conectar</strong> no topo da tela.
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
           {section === 'settings' ? (
             <SettingsPage preferences={themePrefs} onUpdatePreferences={updateThemePrefs} />
           ) : section === 'admin' ? (
@@ -1337,131 +1395,6 @@ export default function App() {
                 Verificando o vínculo seguro com sua conta Google.
               </p>
             </div>
-          ) : !wallet || !user ? (
-            <div className="mx-auto max-w-lg rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-6 sm:p-8 flex flex-col gap-5">
-              <header className="flex flex-col gap-2">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--app-accent-soft)] text-[var(--app-accent-fg)] text-xs font-medium self-start">
-                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Conta Google autenticada</span>
-                </div>
-                <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--app-text)] text-balance">
-                  {section !== 'overview'
-                    ? `Confirme sua carteira para abrir ${SECTION_LABELS[section]}`
-                    : linkedWallet
-                      ? 'Carteira vinculada aguardando assinatura SIWE'
-                      : 'Envio e cobrança de stablecoins em R$, direto da sua carteira.'}
-                </h2>
-                <p className="text-sm text-[var(--app-text-muted)] leading-relaxed text-pretty">
-                  {linkedWalletRestrictedByAdmin
-                    ? 'A carteira Sandbox vinculada anteriormente está disponível apenas para sessões administrativas neste momento. Conecte uma carteira Web3 real ou entre na aba Administração para liberar o Sandbox.'
-                    : linkedWallet
-                      ? `Sua carteira ${linkedWallet.providerLabel} está vinculada à conta Google. Assine a mensagem criptográfica SIWE (sem taxa de gás) para retomar o acesso.`
-                      : 'Conecte sua carteira via assinatura SIWE (EIP-4361) para cadastrar contatos, enviar USDC e USDT nas principais redes L2 e cobrar pessoas com quem você tenha vínculo mútuo.'}
-                </p>
-              </header>
-
-              {linkedWallet ? (
-                <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] p-4 flex flex-col gap-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex flex-col gap-0.5 min-w-0">
-                      <span className="text-xs text-[var(--app-text-muted)]">
-                        {linkedWalletRestrictedByAdmin
-                          ? 'Conta Sandbox vinculada (restrita a admins)'
-                          : `Carteira vinculada (${linkedWallet.providerLabel})`}
-                      </span>
-                      <span className="font-mono text-base font-medium text-[var(--app-text)] tabular-nums">
-                        {shortenAddress(linkedWallet.address)}
-                      </span>
-                    </div>
-                    {linkedWalletRestrictedByAdmin ? (
-                      <span className="text-xs font-medium px-2.5 py-1 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 shrink-0">
-                        Requer admin
-                      </span>
-                    ) : linkedWalletDetected ? (
-                      <span className="text-xs font-medium px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 shrink-0">
-                        Detectada
-                      </span>
-                    ) : null}
-                  </div>
-
-                  {reconnectError && (
-                    <p className="text-xs font-medium text-red-600 dark:text-red-400">{reconnectError}</p>
-                  )}
-
-                  <div className="flex flex-col gap-2.5 pt-1">
-                    {linkedWalletRestrictedByAdmin ? (
-                      <button
-                        type="button"
-                        onClick={() => setConnectModalOpen(true)}
-                        className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] cursor-pointer"
-                      >
-                        <Wallet className="h-4 w-4" />
-                        Conectar carteira real
-                      </button>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          disabled={reconnectingLinked}
-                          onClick={() => void handleReconnectLinkedWallet(linkedWallet)}
-                          className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50 cursor-pointer"
-                        >
-                          <Wallet className="h-4 w-4" />
-                          {reconnectingLinked
-                            ? 'Assinando sessão SIWE...'
-                            : 'Reconectar carteira vinculada'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={reconnectingLinked}
-                          onClick={() => setConnectModalOpen(true)}
-                          className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-2.5 text-sm font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] cursor-pointer"
-                        >
-                          Trocar carteira
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      disabled={reconnectingLinked}
-                      onClick={() => void handleUnlinkWallet()}
-                      className="w-full min-h-[40px] rounded-lg text-xs font-medium text-[var(--app-text-muted)] hover:text-red-600 dark:hover:text-red-400 hover:underline cursor-pointer"
-                    >
-                      Desvincular da conta
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-4">
-                  <div className="grid grid-cols-1 gap-3 border-y border-[var(--app-border)] py-4 text-xs text-[var(--app-text-muted)] sm:grid-cols-3">
-                    <div>
-                      <div className="font-semibold text-[var(--app-text)]">Sem custódia</div>
-                      <p className="mt-1">Você assina cada envio na carteira. Nunca pedimos chaves privadas.</p>
-                    </div>
-                    <div>
-                      <div className="font-semibold text-[var(--app-text)]">Taxa em fatura</div>
-                      <p className="mt-1">0,50% no envio e 1,00% na cobrança, acumulada em fatura.</p>
-                    </div>
-                    <div>
-                      <div className="font-semibold text-[var(--app-text)]">Privacidade</div>
-                      <p className="mt-1">Vínculos e apelidos ficam protegidos fora da blockchain pública.</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setConnectModalOpen(true)}
-                    className="w-full inline-flex items-center justify-center gap-2 min-h-[48px] rounded-lg bg-[var(--app-accent)] px-5 py-3 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] cursor-pointer"
-                  >
-                    <Wallet className="h-4 w-4" />
-                    {isAdminSession ? 'Conectar carteira ou entrar no Modo Sandbox' : 'Conectar carteira Web3'}
-                  </button>
-                </div>
-              )}
-
-              <p className="text-center text-[11px] text-[var(--app-text-muted)]">
-                Assinatura Sign-In with Ethereum (EIP-4361) · Sem custo de gás · 100% não custodial
-              </p>
-            </div>
           ) : section === 'overview' ? (
             <OverviewPage
               user={user}
@@ -1470,21 +1403,21 @@ export default function App() {
               pendingChargesCount={pendingChargesCount}
               openInvoiceBrlCents={openInvoiceBrlCents}
               openInvoiceUsdMicros={openInvoiceUsdMicros}
-              recentTransfers={transfers}
-              walletBalances={walletBalances}
+              recentTransfers={wallet && user ? transfers : []}
+              walletBalances={wallet && user ? walletBalances : undefined}
               balancesLoading={balancesLoading}
               onRefreshBalances={() => void refreshWalletBalances()}
-              walletProviderLabel={wallet.providerLabel}
+              walletProviderLabel={wallet?.providerLabel}
               onNavigate={setSection}
             />
           ) : section === 'send' ? (
             <SendPage
               firebaseUid={firebaseUser.uid}
               wallet={wallet}
-              contacts={contacts}
+              contacts={wallet && user ? contacts : []}
               quote={quote}
               limits={limits}
-              walletBalances={walletBalances}
+              walletBalances={wallet && user ? walletBalances : undefined}
               onRefreshBalances={() => refreshWalletBalances()}
               onSuccessNavigateHistory={() => setSection('history')}
               onRefreshData={async () => {
@@ -1495,30 +1428,30 @@ export default function App() {
             <ContactsPage
               firebaseUid={firebaseUser.uid}
               wallet={wallet}
-              contacts={contacts}
+              contacts={wallet && user ? contacts : []}
               onRefresh={loadUserWorkspace}
             />
           ) : section === 'links' ? (
             <LinksPage
               wallet={wallet}
-              links={links}
+              links={wallet && user ? links : []}
               initialInviteToken={pendingInviteToken}
               onRefresh={loadUserWorkspace}
             />
           ) : section === 'charges' ? (
             <ChargesPage
               wallet={wallet}
-              links={links}
-              charges={charges}
+              links={wallet && user ? links : []}
+              charges={wallet && user ? charges : []}
               initialChargePublicId={pendingChargePublicId}
               onRefresh={loadUserWorkspace}
             />
           ) : section === 'invoices' ? (
             <InvoicesPage
               wallet={wallet}
-              invoices={invoices}
-              feeEntries={feeEntries}
-              reconciliation={reconciliation}
+              invoices={wallet && user ? invoices : []}
+              feeEntries={wallet && user ? feeEntries : []}
+              reconciliation={wallet && user ? reconciliation : null}
               limits={limits}
               quote={quote}
               onRefresh={loadUserWorkspace}
@@ -1526,7 +1459,11 @@ export default function App() {
           ) : section === 'limits' ? (
             <LimitsPage limits={limits} tierPolicies={tierPolicies} />
           ) : (
-            <HistoryPage transfers={transfers} charges={charges} />
+            <HistoryPage
+              hasWallet={Boolean(wallet && user)}
+              transfers={wallet && user ? transfers : []}
+              charges={wallet && user ? charges : []}
+            />
           )}
         </main>
       </div>

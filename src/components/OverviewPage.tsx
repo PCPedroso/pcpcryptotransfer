@@ -23,7 +23,7 @@ export type AppSection =
   | 'admin';
 
 interface Props {
-  user: UserProfile;
+  user?: UserProfile | null;
   quote: QuoteSnapshot | null;
   limits: LimitUsageSummary | null;
   pendingChargesCount: number;
@@ -58,7 +58,7 @@ function estimateBrlCentsFromSmallest18(totalSmallest18: string, rateBrl: number
 }
 
 export function OverviewPage({
-  user,
+  user = null,
   quote,
   limits,
   pendingChargesCount,
@@ -101,7 +101,24 @@ export function OverviewPage({
       )}
 
       {/* Seção 1: Saldos atuais da carteira — USDC e USDT por rede */}
-      {(tokenSummaries || balancesLoading) && (
+      {!user ? (
+        <section
+          aria-labelledby="balances-heading"
+          className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5 flex items-start sm:items-center gap-3.5"
+        >
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] text-[var(--app-accent-fg)]">
+            <Wallet className="h-4 w-4" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <h2 id="balances-heading" className="font-display text-base font-semibold text-[var(--app-text)]">
+              Saldos da carteira (USDC e USDT)
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--app-text-muted)]">
+              Conecte sua carteira Web3 pelo botão no topo da tela para consultar seus saldos nativos nas redes oficiais, acompanhar faturas e assinar operações.
+            </p>
+          </div>
+        </section>
+      ) : (tokenSummaries || balancesLoading) && (
         <section aria-labelledby="balances-heading" className="flex flex-col gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
@@ -217,10 +234,10 @@ export function OverviewPage({
           <h3 className="text-xs font-medium text-[var(--app-text-muted)]">Fatura de Taxas em Aberto</h3>
           <div className="flex flex-col gap-1">
             <p className="font-mono text-lg sm:text-xl font-semibold text-[var(--app-text)] tabular-nums">
-              {formatBrlFromCents(openInvoiceBrlCents)}
+              {user ? formatBrlFromCents(openInvoiceBrlCents) : '—'}
             </p>
             <p className="font-mono text-[11px] text-[var(--app-text-muted)] tabular-nums">
-              {formatUsdFromMicros(openInvoiceUsdMicros)}
+              {user ? formatUsdFromMicros(openInvoiceUsdMicros) : 'Requer carteira conectada'}
             </p>
           </div>
           <button
@@ -228,7 +245,7 @@ export function OverviewPage({
             onClick={() => onNavigate('invoices')}
             className="inline-flex items-center gap-1 text-xs font-medium text-[var(--app-accent-fg)] hover:underline self-start cursor-pointer"
           >
-            Quitar fatura
+            {user ? 'Quitar fatura' : 'Ver faturas e regras'}
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </article>
@@ -237,10 +254,12 @@ export function OverviewPage({
           <h3 className="text-xs font-medium text-[var(--app-text-muted)]">Disponível em 24h (Envio)</h3>
           <div className="flex flex-col gap-1">
             <p className="font-mono text-lg sm:text-xl font-semibold text-[var(--app-text)] tabular-nums">
-              {formatBrlFromCents(available24h)}
+              {user ? formatBrlFromCents(available24h) : '—'}
             </p>
             <p className="text-[11px] text-[var(--app-text-muted)] tabular-nums">
-              Nível {user.tier} · Teto {limits ? formatBrlFromCents(limits.sendLimits.h24BrlCents) : '—'}
+              {user
+                ? `Nível ${user.tier} · Teto ${limits ? formatBrlFromCents(limits.sendLimits.h24BrlCents) : '—'}`
+                : 'Inicia em N0 · Veja níveis disponíveis'}
             </p>
           </div>
         </article>
@@ -249,9 +268,11 @@ export function OverviewPage({
           <h3 className="text-xs font-medium text-[var(--app-text-muted)]">Cobranças Pendentes</h3>
           <div className="flex flex-col gap-1">
             <p className="font-mono text-lg sm:text-xl font-semibold text-[var(--app-text)] tabular-nums">
-              {pendingChargesCount}
+              {user ? pendingChargesCount : '—'}
             </p>
-            <p className="text-[11px] text-[var(--app-text-muted)]">Vínculos mútuos ativos</p>
+            <p className="text-[11px] text-[var(--app-text-muted)]">
+              {user ? 'Vínculos mútuos ativos' : 'Disponível após conectar carteira'}
+            </p>
           </div>
           <button
             type="button"
@@ -337,17 +358,23 @@ export function OverviewPage({
 
         {recentTransfers.length === 0 ? (
           <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] py-10 px-6 text-center">
-            <p className="text-sm font-medium text-[var(--app-text)]">Nenhum envio registrado ainda</p>
-            <p className="mt-1 text-xs text-[var(--app-text-muted)]">
-              Cadastre um contato ou utilize um vínculo mútuo para realizar seu primeiro envio em USDC ou USDT.
+            <p className="text-sm font-medium text-[var(--app-text)]">
+              {user ? 'Nenhum envio registrado ainda' : 'Conecte sua carteira para visualizar seus envios'}
             </p>
-            <button
-              type="button"
-              onClick={() => onNavigate('send')}
-              className="mt-4 inline-flex items-center justify-center min-h-[44px] rounded-lg bg-[var(--app-accent)] px-5 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)] cursor-pointer"
-            >
-              Iniciar primeiro envio
-            </button>
+            <p className="mt-1 text-xs text-[var(--app-text-muted)]">
+              {user
+                ? 'Cadastre um contato ou utilize um vínculo mútuo para realizar seu primeiro envio em USDC ou USDT.'
+                : 'Você pode simular valores na aba Enviar ou conhecer as regras de limites antes de conectar sua carteira pelo topo da tela.'}
+            </p>
+            {user && (
+              <button
+                type="button"
+                onClick={() => onNavigate('send')}
+                className="mt-4 inline-flex items-center justify-center min-h-[44px] rounded-lg bg-[var(--app-accent)] px-5 py-2 text-xs font-medium text-white hover:bg-[var(--app-accent-hover)] cursor-pointer"
+              >
+                Iniciar primeiro envio
+              </button>
+            )}
           </div>
         ) : (
           <>

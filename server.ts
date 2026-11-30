@@ -541,9 +541,8 @@ app.get('/api/v1/me', requireAuth, (req: AuthenticatedRequest, res) => {
   });
 });
 
-app.get('/api/v1/limits', requireAuth, (req: AuthenticatedRequest, res) => {
-  const summary = getUserLimitUsage(req.auth!.userId);
-  const allPolicies = db
+function getLatestLimitPolicies() {
+  return db
     .prepare(
       `SELECT lp.tier, lp.family, lp.per_op_brl_cents, lp.h24_brl_cents, lp.d30_brl_cents
        FROM limit_policies lp
@@ -552,7 +551,15 @@ app.get('/api/v1/limits', requireAuth, (req: AuthenticatedRequest, res) => {
        ) latest ON lp.tier = latest.tier AND lp.family = latest.family AND lp.version = latest.max_v`
     )
     .all();
-  res.json({ summary, tierPolicies: allPolicies, cycleMeta: TIER_CYCLE_META });
+}
+
+app.get('/api/v1/policies/public', (_req, res) => {
+  res.json({ tierPolicies: getLatestLimitPolicies(), cycleMeta: TIER_CYCLE_META });
+});
+
+app.get('/api/v1/limits', requireAuth, (req: AuthenticatedRequest, res) => {
+  const summary = getUserLimitUsage(req.auth!.userId);
+  res.json({ summary, tierPolicies: getLatestLimitPolicies(), cycleMeta: TIER_CYCLE_META });
 });
 
 app.get('/api/v1/notifications', requireAuth, (req: AuthenticatedRequest, res) => {

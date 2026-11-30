@@ -150,7 +150,7 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
     });
   });
 
-  it('GET /api/v1/health responde público e rotas protegidas exigem Google + SIWE', async () => {
+  it('GET /api/v1/health responde público, /policies/public responde com Google e rotas privadas exigem SIWE', async () => {
     const health = await apiJson<{ ok: boolean }>(baseUrl, '/api/v1/health', { googleUid: 'none' });
     assert.equal(health.status, 200);
     assert.equal(health.data.ok, true);
@@ -158,8 +158,21 @@ describe('server.ts — integração de recursos e eventos HTTP completos', () =
     const noGoogle = await apiJson(baseUrl, '/api/v1/networks', { googleUid: 'none' });
     assert.equal(noGoogle.status, 401);
 
-    const noSiwe = await apiJson(baseUrl, '/api/v1/me');
-    assert.equal(noSiwe.status, 401);
+    const policiesNoGoogle = await apiJson(baseUrl, '/api/v1/policies/public', { googleUid: 'none' });
+    assert.equal(policiesNoGoogle.status, 401);
+
+    const policiesWithGoogle = await apiJson<{
+      tierPolicies: Array<{ tier: string; family: string }>;
+      cycleMeta: Record<string, { label: string }>;
+    }>(baseUrl, '/api/v1/policies/public');
+    assert.equal(policiesWithGoogle.status, 200);
+    assert.ok(policiesWithGoogle.data.tierPolicies.length >= 5);
+    assert.ok(policiesWithGoogle.data.cycleMeta.N0);
+
+    for (const privatePath of ['/api/v1/me', '/api/v1/limits', '/api/v1/contacts', '/api/v1/transfers', '/api/v1/charges', '/api/v1/invoices']) {
+      const noSiwe = await apiJson(baseUrl, privatePath);
+      assert.equal(noSiwe.status, 401, `Esperado 401 sem SIWE em ${privatePath}`);
+    }
   });
 
   it('restringe Sandbox Testnet exclusivamente a contas Google administrativas autorizadas', async () => {

@@ -19,7 +19,7 @@ export interface LinkItem {
 }
 
 interface Props {
-  wallet: ConnectedWalletState;
+  wallet?: ConnectedWalletState | null;
   links: LinkItem[];
   initialInviteToken?: string | null;
   onRefresh: () => Promise<void>;
@@ -35,7 +35,12 @@ const LINK_ACCEPT_TYPES = {
   ],
 } as const;
 
-export function LinksPage({ wallet, links, initialInviteToken, onRefresh }: Props) {
+export function LinksPage({
+  wallet = null,
+  links,
+  initialInviteToken,
+  onRefresh,
+}: Props) {
   const [declaredName, setDeclaredName] = useState('');
   const [createdInvite, setCreatedInvite] = useState<{ token: string; expiresAt: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -69,6 +74,10 @@ export function LinksPage({ wallet, links, initialInviteToken, onRefresh }: Prop
 
   async function handleCreateInvite(e: React.FormEvent) {
     e.preventDefault();
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para gerar convites de vínculo.');
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
@@ -104,6 +113,10 @@ export function LinksPage({ wallet, links, initialInviteToken, onRefresh }: Prop
   async function handleAcceptInvite(e: React.FormEvent) {
     e.preventDefault();
     if (!invitePreview) return;
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para assinar EIP-712 e firmar o vínculo.');
+      return;
+    }
     setError(null);
     setFeedback(null);
     setBusy(true);
@@ -147,6 +160,10 @@ export function LinksPage({ wallet, links, initialInviteToken, onRefresh }: Prop
   }
 
   async function handleAction(linkId: string, action: 'revoke' | 'block') {
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para gerenciar vínculos.');
+      return;
+    }
     setError(null);
     try {
       await apiRequest(`/links/${linkId}/${action}`, { method: 'POST' });
@@ -183,10 +200,16 @@ export function LinksPage({ wallet, links, initialInviteToken, onRefresh }: Prop
                 className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)] focus:border-[var(--app-accent)] focus:outline-none"
               />
             </div>
+            {!wallet && (
+              <p className="text-xs text-[var(--app-text-muted)]">
+                Conecte sua carteira Web3 pelo topo da tela para gerar novos convites.
+              </p>
+            )}
             <button
               type="submit"
-              disabled={busy}
-              className="flex items-center justify-center gap-2 rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50"
+              disabled={!wallet || busy}
+              title={!wallet ? 'Conecte sua carteira pelo topo da tela para gerar convite' : undefined}
+              className="flex items-center justify-center gap-2 rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <UserPlus className="h-4 w-4" />
               Gerar QR e link de convite
@@ -290,10 +313,17 @@ export function LinksPage({ wallet, links, initialInviteToken, onRefresh }: Prop
                 </select>
               </div>
 
+              {!wallet && (
+                <p className="text-xs text-[var(--app-text-muted)]">
+                  Conecte sua carteira Web3 pelo topo da tela para assinar EIP-712 e firmar este vínculo.
+                </p>
+              )}
+
               <button
                 type="submit"
-                disabled={busy}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50"
+                disabled={!wallet || busy}
+                title={!wallet ? 'Conecte sua carteira pelo topo da tela para assinar EIP-712' : undefined}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--app-accent-hover)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 <Link2 className="h-4 w-4" />
                 {busy ? 'Assinando EIP-712...' : 'Assinar EIP-712 e firmar vínculo'}
@@ -319,7 +349,9 @@ export function LinksPage({ wallet, links, initialInviteToken, onRefresh }: Prop
 
         {links.length === 0 ? (
           <div className="py-10 text-center text-sm text-[var(--app-text-muted)]">
-            Nenhum vínculo firmado ainda. Envie ou aceite um convite acima para habilitar cobranças.
+            {wallet
+              ? 'Nenhum vínculo firmado ainda. Envie ou aceite um convite acima para habilitar cobranças.'
+              : 'Conecte sua carteira Web3 para consultar seus vínculos mútuos ou firmar um convite recebido.'}
           </div>
         ) : (
           <div className="mt-2 divide-y divide-[var(--app-border)]">

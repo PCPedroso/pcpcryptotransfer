@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, Info, Lock, RefreshCw, Send, ShieldCheck, Timer, Wallet } from 'lucide-react';
-import { getNetworkConfig, type NetworkKey, type TokenSymbol } from '../../shared/networks.ts';
+import { NETWORK_LIST, getNetworkConfig, type NetworkKey, type TokenSymbol } from '../../shared/networks.ts';
 import {
   formatBrlFromCents,
   formatTokenUnits,
@@ -22,7 +22,7 @@ import type { ContactItem } from './ContactsPage.tsx';
 
 interface Props {
   firebaseUid?: string;
-  wallet: ConnectedWalletState;
+  wallet?: ConnectedWalletState | null;
   contacts: ContactItem[];
   quote: QuoteSnapshot | null;
   limits: LimitUsageSummary | null;
@@ -34,7 +34,7 @@ interface Props {
 
 export function SendPage({
   firebaseUid,
-  wallet,
+  wallet = null,
   contacts,
   quote,
   limits,
@@ -46,8 +46,9 @@ export function SendPage({
   const activeContacts = useMemo(() => contacts.filter((c) => c.status !== 'bloqueado'), [contacts]);
   const [contactId, setContactId] = useState<string>('');
   const selectedContact = activeContacts.find((c) => c.id === contactId) ?? null;
+  const [previewNetwork, setPreviewNetwork] = useState<NetworkKey>('base');
 
-  const networkKey: NetworkKey = selectedContact?.network ?? 'base';
+  const networkKey: NetworkKey = selectedContact?.network ?? previewNetwork;
   const networkConfig = getNetworkConfig(networkKey);
   const availableTokens = useMemo(
     () => (networkConfig ? (Object.keys(networkConfig.tokens) as TokenSymbol[]) : ['USDC' as TokenSymbol]),
@@ -78,6 +79,7 @@ export function SendPage({
   const [loadingNetworkBalance, setLoadingNetworkBalance] = useState(false);
 
   const loadNetworkBalances = useCallback(async () => {
+    if (!wallet) return;
     setLoadingNetworkBalance(true);
     try {
       const res = await readWalletNetworkBalances(wallet, networkKey);
@@ -89,7 +91,7 @@ export function SendPage({
 
   useEffect(() => {
     setFetchedNetworkBalance(null);
-    if (cachedNetworkBalance) return;
+    if (!wallet || cachedNetworkBalance) return;
     let active = true;
     setLoadingNetworkBalance(true);
     void readWalletNetworkBalances(wallet, networkKey)
@@ -150,6 +152,10 @@ export function SendPage({
     e.preventDefault();
     setError(null);
     setTxDoneHash(null);
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para travar a cotação e enviar.');
+      return;
+    }
     if (!selectedContact) {
       setError('Selecione ou cadastre um contato primeiro.');
       return;
@@ -183,6 +189,10 @@ export function SendPage({
   }
 
   async function handleConfirmAndSign() {
+    if (!wallet) {
+      setError('Conecte sua carteira pelo topo da tela para assinar o envio.');
+      return;
+    }
     if (!quoteLock || !selectedContact) return;
     if (lockCountdown <= 0) {
       setError('A trava de 45s expirou. Clique em Recalcular cotação.');
@@ -356,7 +366,13 @@ export function SendPage({
                   ) : (
                     <>
                       <span className="font-mono text-base font-semibold text-[var(--app-text)] tabular-nums">
-                        {entry ? `${entry.formatted} ${sym}` : loadingNetworkBalance ? '...' : `0 ${sym}`}
+                        {!wallet
+                          ? `— ${sym}`
+                          : entry
+                            ? `${entry.formatted} ${sym}`
+                            : loadingNetworkBalance
+                              ? '...'
+                              : `0 ${sym}`}
                       </span>
                       {estBrl && (
                         <span className="font-mono text-[11px] text-[var(--app-text-muted)] tabular-nums">
@@ -372,23 +388,27 @@ export function SendPage({
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border)] pt-2.5 text-xs text-[var(--app-text-muted)] tabular-nums">
             <span className="font-mono text-[11px]">
-              {activeNetworkBalance
+              {wallet && activeNetworkBalance
                 ? `${formatTokenUnits(activeNetworkBalance.nativeBalanceWei, 18, 5)} ${activeNetworkBalance.nativeSymbol}`
                 : `— ${networkConfig?.nativeCurrencySymbol ?? ''}`}{' '}
               · Gás estimado ~R$ {networkConfig?.estimatedGasBrl.toFixed(2).replace('.', ',')}
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                void loadNetworkBalances();
-                if (onRefreshBalances) void onRefreshBalances();
-              }}
-              disabled={loadingNetworkBalance}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--app-accent-fg)] hover:underline disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loadingNetworkBalance ? 'animate-spin' : ''}`} />
-              Atualizar
-            </button>
+            {wallet ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void loadNetworkBalances();
+                  if (onRefreshBalances) void onRefreshBalances();
+                }}
+                disabled={loadingNetworkBalance}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--app-accent-fg)] hover:underline disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingNetworkBalance ? 'animate-spin' : ''}`} />
+                Atualizar
+              </button>
+            ) : (
+              <span>Saldos disponíveis após conectar carteira</span>
+            )}
           </div>
         </div>
 
@@ -399,7 +419,108 @@ export function SendPage({
           </div>
         )}
 
-        {activeContacts.length === 0 ? (
+        {!wallet ? (
+          <>
+            <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] p-3.5 text-xs text-[var(--app-text-muted)]">
+              Modo simulação: você pode testar redes, tokens e conversão em R$ pela cotação ao vivo. Conecte sua carteira pelo topo da tela para selecionar um contato e assinar o envio.
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="send-network-preview" className="text-xs font-medium text-[var(--app-text)]">
+                  Rede para simulação
+                </label>
+                <select
+                  id="send-network-preview"
+                  value={previewNetwork}
+                  onChange={(e) => {
+                    setPreviewNetwork(e.target.value as NetworkKey);
+                    setQuoteLock(null);
+                  }}
+                  className="min-h-[44px] w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)] focus:border-[var(--app-accent)] focus:outline-none"
+                >
+                  {NETWORK_LIST.map((n) => (
+                    <option key={n.key} value={n.key}>
+                      {n.name} (Chain {n.chainId})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="send-token" className="text-xs font-medium text-[var(--app-text)]">
+                  Stablecoin (oficial na rede)
+                </label>
+                <select
+                  id="send-token"
+                  value={token}
+                  onChange={(e) => {
+                    setToken(e.target.value as TokenSymbol);
+                    setQuoteLock(null);
+                  }}
+                  className="min-h-[44px] w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-sm text-[var(--app-text)] focus:border-[var(--app-accent)] focus:outline-none"
+                >
+                  {availableTokens.map((t) => (
+                    <option key={t} value={t}>
+                      {t} — {networkConfig?.tokens[t]?.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="send-brl" className="text-xs font-medium text-[var(--app-text)]">
+                    Valor em Reais (Referência R$)
+                  </label>
+                  <input
+                    id="send-brl"
+                    aria-describedby="send-brl-note"
+                    type="text"
+                    value={brlText}
+                    onChange={(e) => handleBrlChange(e.target.value)}
+                    className="min-h-[44px] w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 font-mono text-base font-medium text-[var(--app-text)] tabular-nums focus:border-[var(--app-accent)] focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="send-token-amount" className="text-xs font-medium text-[var(--app-text)]">
+                    Quantidade em {token}
+                  </label>
+                  <input
+                    id="send-token-amount"
+                    type="text"
+                    value={tokenText}
+                    onChange={(e) => handleTokenChange(e.target.value)}
+                    className="min-h-[44px] w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 font-mono text-base font-medium text-[var(--app-text)] tabular-nums focus:border-[var(--app-accent)] focus:outline-none"
+                  />
+                </div>
+              </div>
+              <p
+                id="send-brl-note"
+                className="flex items-start gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] px-3 py-2 text-xs leading-relaxed text-[var(--app-text-muted)]"
+              >
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--app-accent-fg)]" aria-hidden="true" />
+                <span>
+                  <strong className="font-medium text-[var(--app-text)]">Valor em R$ apenas ilustrativo:</strong>{' '}
+                  serve somente para você estimar o custo na cotação atual. A plataforma não movimenta moeda fiduciária, apenas a quantidade em{' '}
+                  <strong className="font-medium text-[var(--app-text)]">{token}</strong> é enviada na blockchain.
+                </span>
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              disabled
+              title="Conecte sua carteira pelo topo da tela para enviar"
+              className="flex w-full items-center justify-center gap-2 min-h-[48px] rounded-lg bg-[var(--app-accent)] px-4 py-3 text-sm font-medium text-white opacity-50 cursor-not-allowed"
+            >
+              <Lock className="h-4 w-4" />
+              Revisar envio e travar cotação
+            </button>
+          </>
+        ) : activeContacts.length === 0 ? (
           <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] p-4 text-sm text-[var(--app-text-muted)]">
             Você ainda não possui contatos cadastrados. Cadastre um destinatário na aba Contatos antes de enviar.
           </div>
@@ -576,7 +697,7 @@ export function SendPage({
           )}
         </header>
 
-        {!quoteLock || !selectedContact ? (
+        {!wallet || !quoteLock || !selectedContact ? (
           <div className="space-y-3 text-xs text-[var(--app-text-muted)] leading-relaxed">
             <p>
               Ao clicar em <strong className="text-[var(--app-text)]">Revisar envio</strong>, o servidor calcula o valor exato na menor unidade do token e trava a cotação por <strong className="text-[var(--app-text)]">45 segundos</strong>.

@@ -25,11 +25,12 @@ export interface TransferItem {
 }
 
 interface Props {
+  hasWallet?: boolean;
   transfers: TransferItem[];
   charges: ChargeItem[];
 }
 
-export function HistoryPage({ transfers, charges }: Props) {
+export function HistoryPage({ hasWallet = true, transfers, charges }: Props) {
   const [filter, setFilter] = useState<'all' | 'transfers' | 'charges'>('all');
   const [downloading, setDownloading] = useState(false);
 
@@ -67,6 +68,7 @@ export function HistoryPage({ transfers, charges }: Props) {
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   async function handleExport() {
+    if (!hasWallet) return;
     setDownloading(true);
     try {
       await downloadCsvWithAuth();
@@ -98,7 +100,7 @@ export function HistoryPage({ transfers, charges }: Props) {
                 key={f.id}
                 type="button"
                 onClick={() => setFilter(f.id)}
-                className={`rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap ${
+                className={`rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap cursor-pointer ${
                   filter === f.id
                     ? 'bg-[var(--app-surface)] text-[var(--app-text)] shadow-xs'
                     : 'text-[var(--app-text-muted)]'
@@ -111,9 +113,10 @@ export function HistoryPage({ transfers, charges }: Props) {
 
           <button
             type="button"
-            disabled={downloading}
+            disabled={!hasWallet || downloading}
             onClick={handleExport}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3.5 py-2 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] whitespace-nowrap"
+            title={!hasWallet ? 'Conecte sua carteira pelo topo da tela para exportar o CSV' : undefined}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3.5 py-2 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
             {downloading ? 'Exportando...' : 'Exportar CSV'}
@@ -121,7 +124,13 @@ export function HistoryPage({ transfers, charges }: Props) {
         </div>
       </div>
 
-      {unified.length === 0 ? (
+      {!hasWallet ? (
+        <div className="py-12 text-center">
+          <p className="text-sm text-[var(--app-text-muted)]">
+            Conecte sua carteira Web3 pelo topo da tela para consultar o histórico de envios e cobranças vinculados a ela.
+          </p>
+        </div>
+      ) : unified.length === 0 ? (
         <div className="py-12 text-center text-sm text-[var(--app-text-muted)]">
           Nenhuma movimentação encontrada para o filtro selecionado.
         </div>
