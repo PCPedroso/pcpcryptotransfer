@@ -29,6 +29,7 @@ import {
   TIER_CYCLE_META,
   shortenAddress,
   shortenAddressCompact,
+  type EmbeddedWalletStatus,
   type LimitUsageSummary,
   type QuoteSnapshot,
   type TierLevel,
@@ -67,9 +68,11 @@ import {
   getDetectedInjectedWallets,
   getSandboxAddresses,
   readAllMainnetBalances,
+  setEmbeddedActionPrompter,
   signMessageWithWallet,
   subscribeWalletDiscovery,
   type ConnectedWalletState,
+  type EmbeddedActionRequest,
   type NetworkWalletBalances,
   type WalletProviderKind,
 } from './lib/wallet.ts';
@@ -78,6 +81,8 @@ import { ChargesPage, type ChargeItem } from './components/ChargesPage.tsx';
 import { ConnectWalletModal } from './components/ConnectWalletModal.tsx';
 import { ContactsPage, type ContactItem } from './components/ContactsPage.tsx';
 import { DesktopSidebar } from './components/DesktopSidebar.tsx';
+import { EmbeddedActionModal } from './components/EmbeddedActionModal.tsx';
+import type { ResetEmbeddedResult } from './components/EmbeddedWalletSecurityPanel.tsx';
 import { GoogleLoginGate } from './components/GoogleLoginGate.tsx';
 import { HistoryPage, type TransferItem } from './components/HistoryPage.tsx';
 import { InvoicesPage, type FeeEntryItem, type InvoiceItem } from './components/InvoicesPage.tsx';
@@ -109,6 +114,20 @@ interface RestoreLinkedResponse {
     providerLabel: string;
     chainId: number;
   };
+  embeddedStatus?: EmbeddedWalletStatus | null;
+}
+
+interface EmbeddedProvisionResponse {
+  created: boolean;
+  token: string;
+  user: UserProfile;
+  wallet: {
+    address: `0x${string}`;
+    providerKind: WalletProviderKind;
+    providerLabel: string;
+    chainId: number;
+  };
+  embeddedStatus: EmbeddedWalletStatus;
 }
 
 type FullSection = AppSection | 'settings';
@@ -186,6 +205,14 @@ export default function App() {
   const [marketStatus, setMarketStatus] = useState<FxMarketStatus>(() => getFxMarketStatus());
   const [walletBalances, setWalletBalances] = useState<NetworkWalletBalances[]>([]);
   const [balancesLoading, setBalancesLoading] = useState(false);
+  const [embeddedStatus, setEmbeddedStatus] = useState<EmbeddedWalletStatus | null>(null);
+  const [newlyCreatedEmbeddedAddress, setNewlyCreatedEmbeddedAddress] = useState<string | null>(null);
+  const [embeddedWelcomeDismissed, setEmbeddedWelcomeDismissed] = useState(false);
+  const [embeddedPrompt, setEmbeddedPrompt] = useState<{
+    request: EmbeddedActionRequest;
+    resolve: () => void;
+    reject: (err: Error) => void;
+  } | null>(null);
 
   const syncedContactFingerprintsRef = useRef<Map<string, string>>(new Map());
   const syncedTransferFingerprintsRef = useRef<Map<string, string>>(new Map());
@@ -214,6 +241,30 @@ export default function App() {
 
   const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(null);
   const [pendingChargePublicId, setPendingChargePublicId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEmbeddedActionPrompter((request) => {
+      return new Promise<void>((resolve, reject) => {
+        setEmbeddedPrompt({ request, resolve, reject });
+      });
+    });
+    return () => {
+      setEmbeddedActionPrompter(null);
+    };
+  }, []);
+
+  const refreshEmbeddedStatus = useCallback(async () => {
+    if (!auth.currentUser) {
+      setEmbeddedStatus(null);
+      return;
+    }
+    try {
+      const res = await apiRequest<{ status: EmbeddedWalletStatus }>('/wallet/embedded/status');
+      setEmbeddedStatus(res.status);
+    } catch {
+      // ignora erro transitório ao consultar status da carteira integrada
+    }
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -333,6 +384,16 @@ export default function App() {
       syncedTransferFingerprintsRef.current.clear();
 
       if (fbUser) {
+        if (!opts?.skipWalletSave) {
+          setLinkedWallet({
+            ownerUid: fbUser.uid,
+            address: nextWallet.address,
+            providerKind: nextWallet.providerKind,
+            providerLabel: nextWallet.providerLabel,
+            chainId: nextWallet.chainId,
+          });
+          setLinkedWalletDetected(true);
+        }
         try {
           if (!opts?.skipWalletSave) {
             const saved = await saveLinkedWallet(fbUser.uid, {
@@ -377,9 +438,12 @@ export default function App() {
       }
 
       setSyncReady(true);
-      await loadUserWorkspace(nextUser, nextWallet, fbUser);
+      await Promise.all([
+        loadUserWorkspace(nextUser, nextWallet, fbUser),
+        refreshEmbeddedStatus(),
+      ]);
     },
-    [firebaseUser, loadUserWorkspace]
+    [firebaseUser, loadUserWorkspace, refreshEmbeddedStatus]
   );
 
   const handleReconnectLinkedWallet = useCallback(
@@ -395,6 +459,26 @@ export default function App() {
       setReconnectError(null);
       setReconnectingLinked(true);
       try {
+        if (target.providerKind === 'google-embedded') {
+          const prov = await apiRequest<EmbeddedProvisionResponse>('/auth/embedded/provision', {
+            method: 'POST',
+          });
+          setSessionToken(prov.token);
+          setEmbeddedStatus(prov.embeddedStatus);
+          await handleAuthenticated(
+            {
+              address: prov.wallet.address,
+              chainId: prov.wallet.chainId,
+              providerKind: 'google-embedded',
+              providerLabel: prov.wallet.providerLabel,
+              isSandbox: false,
+            },
+            prov.user,
+            activeFirebaseUser
+          );
+          return;
+        }
+
         if (isSandbox) {
           const { addressA, addressB } = await getSandboxAddresses();
           await apiRequest('/auth/sandbox-init', {
@@ -511,19 +595,34 @@ export default function App() {
             setIsAdminSession(resolvedAdmin);
             setAdminSource(googleSession?.adminSource ?? null);
 
-            const savedWallet = await loadLinkedWallet(nextUser.uid).catch((err) => {
-              console.error('Erro ao carregar carteira vinculada:', err);
-              return null;
-            });
+            const [savedWallet, embStatusRes] = await Promise.all([
+              loadLinkedWallet(nextUser.uid).catch((err) => {
+                console.error('Erro ao carregar carteira vinculada:', err);
+                return null;
+              }),
+              apiRequest<{ status: EmbeddedWalletStatus }>('/wallet/embedded/status').catch(() => null),
+            ]);
+            if (embStatusRes?.status) {
+              setEmbeddedStatus(embStatusRes.status);
+            }
             setLinkedWallet(savedWallet);
 
             if (existingSession && getSessionToken()) {
               try {
                 const meRes = await apiRequest<{ user: UserProfile }>('/me');
                 const restoredUser = meRes.user;
+                const matchesEmbedded = Boolean(
+                  embStatusRes?.status?.exists &&
+                    embStatusRes.status.address?.toLowerCase() ===
+                      restoredUser.primaryAddress.toLowerCase()
+                );
                 const restoredWallet = await buildRestoredWallet(restoredUser, {
-                  providerKind: savedWallet?.providerKind ?? 'metamask',
-                  providerLabel: savedWallet?.providerLabel ?? 'Carteira conectada',
+                  providerKind: matchesEmbedded
+                    ? 'google-embedded'
+                    : (savedWallet?.providerKind ?? 'metamask'),
+                  providerLabel: matchesEmbedded
+                    ? 'Carteira Google'
+                    : (savedWallet?.providerLabel ?? 'Carteira conectada'),
                   chainId: savedWallet?.chainId ?? 8453,
                 });
                 setLinkedWalletDetected(true);
@@ -542,6 +641,10 @@ export default function App() {
             const restoreRes = await apiRequest<RestoreLinkedResponse>('/auth/restore-linked', {
               method: 'POST',
             }).catch(() => null);
+
+            if (restoreRes?.embeddedStatus) {
+              setEmbeddedStatus(restoreRes.embeddedStatus);
+            }
 
             if (restoreRes?.linked && restoreRes.wallet) {
               const serverLinked: LinkedWalletRecord = {
@@ -599,8 +702,35 @@ export default function App() {
             }
 
             if (!savedWallet) {
-              setLinkedWalletDetected(false);
-              return;
+              try {
+                const prov = await apiRequest<EmbeddedProvisionResponse>(
+                  '/auth/embedded/provision',
+                  { method: 'POST' }
+                );
+                setSessionToken(prov.token);
+                setEmbeddedStatus(prov.embeddedStatus);
+                if (prov.created) {
+                  setNewlyCreatedEmbeddedAddress(prov.wallet.address);
+                  setEmbeddedWelcomeDismissed(false);
+                }
+                setLinkedWalletDetected(true);
+                await handleAuthenticatedRef.current(
+                  {
+                    address: prov.wallet.address,
+                    chainId: prov.wallet.chainId,
+                    providerKind: 'google-embedded',
+                    providerLabel: prov.wallet.providerLabel,
+                    isSandbox: false,
+                  },
+                  prov.user,
+                  nextUser
+                );
+                return;
+              } catch (err) {
+                console.error('Erro ao provisionar Carteira Google automaticamente:', err);
+                setLinkedWalletDetected(false);
+                return;
+              }
             }
             const check = await checkSilentLinkedWalletAccount(
               savedWallet.providerKind,
@@ -622,6 +752,13 @@ export default function App() {
         setLinkedWallet(null);
         setLinkedWalletDetected(false);
         setReconnectError(null);
+        setEmbeddedStatus(null);
+        setNewlyCreatedEmbeddedAddress(null);
+        setEmbeddedWelcomeDismissed(false);
+        setEmbeddedPrompt((prev) => {
+          prev?.reject(new Error('Sessão Google encerrada.'));
+          return null;
+        });
         setSyncReady(false);
         setUser(null);
         setLimits(null);
@@ -823,9 +960,48 @@ export default function App() {
     setMobileMenuOpen(false);
   }
 
+  async function handleProvisionEmbeddedFromSettings() {
+    const prov = await apiRequest<EmbeddedProvisionResponse>('/auth/embedded/provision', {
+      method: 'POST',
+    });
+    setSessionToken(prov.token);
+    setEmbeddedStatus(prov.embeddedStatus);
+    if (prov.created) {
+      setNewlyCreatedEmbeddedAddress(prov.wallet.address);
+      setEmbeddedWelcomeDismissed(false);
+    }
+    await handleAuthenticated(
+      {
+        address: prov.wallet.address,
+        chainId: prov.wallet.chainId,
+        providerKind: 'google-embedded',
+        providerLabel: prov.wallet.providerLabel,
+        isSandbox: false,
+      },
+      prov.user
+    );
+  }
+
+  async function handleResetEmbeddedWalletDone(res: ResetEmbeddedResult) {
+    setSessionToken(res.token);
+    setEmbeddedStatus(res.embeddedStatus);
+    setNewlyCreatedEmbeddedAddress(res.wallet.address);
+    setEmbeddedWelcomeDismissed(false);
+    await handleAuthenticated(
+      {
+        address: res.wallet.address,
+        chainId: res.wallet.chainId,
+        providerKind: 'google-embedded',
+        providerLabel: res.wallet.providerLabel,
+        isSandbox: false,
+      },
+      res.user
+    );
+  }
+
   async function handleUnlinkWallet() {
     if (!firebaseUser) return;
-    await unlinkLinkedWallet(firebaseUser.uid);
+    await unlinkLinkedWallet(firebaseUser.uid).catch(() => {});
     await apiRequest('/auth/linked-wallet', { method: 'DELETE' }).catch(() => {});
     setLinkedWallet(null);
     setLinkedWalletDetected(false);
@@ -840,6 +1016,9 @@ export default function App() {
     setLinkedWallet(null);
     setLinkedWalletDetected(false);
     setReconnectError(null);
+    setEmbeddedStatus(null);
+    setNewlyCreatedEmbeddedAddress(null);
+    setEmbeddedWelcomeDismissed(false);
     setTierPolicies([]);
     clearWalletWorkspaceState();
     await signOutGoogle();
@@ -1380,8 +1559,62 @@ export default function App() {
             </div>
           )}
 
+          {newlyCreatedEmbeddedAddress &&
+            !embeddedWelcomeDismissed &&
+            wallet?.providerKind === 'google-embedded' && (
+              <div
+                role="status"
+                className="rounded-xl border border-[var(--app-accent)]/40 bg-[var(--app-accent-soft)] p-4 sm:p-5 flex items-start justify-between gap-3"
+              >
+                <div className="space-y-1.5 text-xs">
+                  <div className="text-sm font-semibold text-[var(--app-text)]">
+                    Carteira Google criada automaticamente para sua conta
+                  </div>
+                  <p className="text-[var(--app-text-muted)] leading-relaxed">
+                    Endereço pronto para receber USDC/USDT sem precisar instalar extensões:{' '}
+                    <code className="font-mono font-semibold text-[var(--app-text)]">
+                      {newlyCreatedEmbeddedAddress}
+                    </code>
+                    . Lembre-se de que transações de envio exigem saldo pequeno de gas nativo na rede escolhida. Como não somos banco e não geramos rendimentos, mantenha aqui apenas saldo operacional de passagem.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setSection('settings')}
+                      className="rounded-lg bg-[var(--app-accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--app-accent-hover)] cursor-pointer"
+                    >
+                      Configurar PIN opcional ou exportar chave 0x
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEmbeddedWelcomeDismissed(true)}
+                      className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs font-medium text-[var(--app-text)] hover:bg-[var(--app-surface-alt)] cursor-pointer"
+                    >
+                      Dispensar aviso
+                    </button>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEmbeddedWelcomeDismissed(true)}
+                  aria-label="Fechar aviso de boas-vindas"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--app-text-muted)] hover:bg-[var(--app-surface)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
           {section === 'settings' ? (
-            <SettingsPage preferences={themePrefs} onUpdatePreferences={updateThemePrefs} />
+            <SettingsPage
+              preferences={themePrefs}
+              onUpdatePreferences={updateThemePrefs}
+              embeddedStatus={embeddedStatus}
+              walletAddress={wallet?.address ?? null}
+              onRefreshEmbeddedStatus={refreshEmbeddedStatus}
+              onResetEmbeddedWallet={handleResetEmbeddedWalletDone}
+              onProvisionEmbeddedWallet={handleProvisionEmbeddedFromSettings}
+            />
           ) : section === 'admin' ? (
             <AdminPage
               isAdmin={isAdminSession}
@@ -1408,6 +1641,8 @@ export default function App() {
               balancesLoading={balancesLoading}
               onRefreshBalances={() => void refreshWalletBalances()}
               walletProviderLabel={wallet?.providerLabel}
+              walletProviderKind={wallet?.providerKind ?? null}
+              onOpenSettings={() => setSection('settings')}
               onNavigate={setSection}
             />
           ) : section === 'send' ? (
@@ -1441,6 +1676,7 @@ export default function App() {
           ) : section === 'charges' ? (
             <ChargesPage
               wallet={wallet}
+              walletBalances={wallet && user ? walletBalances : undefined}
               links={wallet && user ? links : []}
               charges={wallet && user ? charges : []}
               initialChargePublicId={pendingChargePublicId}
@@ -1449,6 +1685,7 @@ export default function App() {
           ) : section === 'invoices' ? (
             <InvoicesPage
               wallet={wallet}
+              walletBalances={wallet && user ? walletBalances : undefined}
               invoices={wallet && user ? invoices : []}
               feeEntries={wallet && user ? feeEntries : []}
               reconciliation={wallet && user ? reconciliation : null}
@@ -1523,7 +1760,34 @@ export default function App() {
         onDisconnectSession={handleDisconnect}
         onUnlinkWallet={handleUnlinkWallet}
         onClose={() => setConnectModalOpen(false)}
+        onEmbeddedStatusUpdated={(status) => setEmbeddedStatus(status)}
         onAuthenticated={(w, u) => void handleAuthenticated(w, u)}
+      />
+
+      <EmbeddedActionModal
+        open={Boolean(embeddedPrompt)}
+        request={embeddedPrompt?.request ?? null}
+        embeddedStatus={embeddedStatus}
+        walletBalances={wallet && user ? walletBalances : undefined}
+        onCancel={() => {
+          const pending = embeddedPrompt;
+          setEmbeddedPrompt(null);
+          pending?.reject(new Error('Operação cancelada pelo usuário.'));
+        }}
+        onConfirm={(nextStatus) => {
+          if (nextStatus) {
+            setEmbeddedStatus(nextStatus);
+          }
+          const pending = embeddedPrompt;
+          setEmbeddedPrompt(null);
+          pending?.resolve();
+        }}
+        onOpenSettings={() => {
+          const pending = embeddedPrompt;
+          setEmbeddedPrompt(null);
+          pending?.reject(new Error('Operação cancelada para reconfigurar PIN nas Configurações.'));
+          setSection('settings');
+        }}
       />
     </div>
   );

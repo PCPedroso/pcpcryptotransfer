@@ -48,6 +48,7 @@ Este catálogo documenta todas as rotas HTTP expostas pelo servidor em `/api/v1/
 - `POST /api/v1/auth/nonce` — Emite desafio `nonce` e mensagem EIP-4361 (SIWE) para assinatura.
 - `POST /api/v1/auth/verify` — Valida assinatura SIWE e emite token de sessão da carteira.
 - `POST /api/v1/auth/restore-linked` — Restaura sessão vinculada previamente à conta Google.
+- `POST /api/v1/auth/embedded/provision` — Provisiona (no primeiro acesso) ou reativa a Carteira Google integrada (`google-embedded`) e emite sessão autenticada.
 - `POST /api/v1/auth/disconnect-wallet` — Encerra a conexão ativa da carteira mantendo ou ajustando estado de sessão.
 - `DELETE /api/v1/auth/linked-wallet` — Remove o vínculo salvo da carteira na conta Google.
 - `POST /api/v1/auth/sandbox-init` — Inicializa carteiras demonstrativas Sandbox (restrito a `requireAdmin`).
@@ -60,6 +61,16 @@ Este catálogo documenta todas as rotas HTTP expostas pelo servidor em `/api/v1/
 - `POST /api/v1/notifications/read` — Marca notificações pendentes como lidas.
 - `GET /api/v1/wallets` — Lista carteiras associadas ao usuário autenticado.
 - `POST /api/v1/wallets` — Registra carteira adicional vinculada à conta.
+
+### Carteira Google Integrada (`/wallet/embedded/*`)
+- `GET /api/v1/wallet/embedded/status` — Consulta se existe Carteira Google embutida, endereço `0x...`, modo (`google_only` ou `google_plus_pin`), desbloqueio na sessão e última exportação.
+- `POST /api/v1/wallet/embedded/unlock` — Valida o PIN criptográfico da Carteira Google e desbloqueia assinaturas/envios apenas na sessão corrente (`30 min`).
+- `POST /api/v1/wallet/embedded/pin` — Ativa ou altera o PIN criptográfico opcional (re-cifrando a chave com `scrypt` + `AES-256-GCM`) mediante ciência explícita de irreversibilidade.
+- `DELETE /api/v1/wallet/embedded/pin` — Remove o PIN atual (voltando ao modo `google_only` com desbloqueio automático via Google).
+- `POST /api/v1/wallet/embedded/export` — Exporta temporariamente a chave privada (`0x`) em resposta `no-store`, exigindo PIN (quando ativo) e confirmação explícita de risco.
+- `POST /api/v1/wallet/embedded/reset` — Descarta carteira travada após esquecimento de PIN e gera uma nova Carteira Google vazia mediante confirmação explícita da perda do endereço anterior.
+- `POST /api/v1/wallet/embedded/sign-typed` — Assina dados estruturados EIP-712 (`StepUpAction` ou `MutualLinkAccept`) com a Carteira Google autenticada.
+- `POST /api/v1/wallet/embedded/transfer-erc20` — Assina e transmite transferência oficial `ERC-20` (`USDC`/`USDT`) na rede configurada após checar saldo de token e gás nativo.
 
 ### Contatos e Sincronização
 - `GET /api/v1/contacts` — Lista contatos do usuário com status de carência.

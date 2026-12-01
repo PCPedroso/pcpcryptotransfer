@@ -55,6 +55,10 @@ function getEncryptionKey(): Buffer {
   }
 }
 
+export function getServerEncryptionKey(): Buffer {
+  return getEncryptionKey();
+}
+
 export function encryptSensitive(plainText: string): string {
   const key = getEncryptionKey();
   const iv = crypto.randomBytes(12);
@@ -127,6 +131,21 @@ export function initDatabase(): void {
       chain_id INTEGER NOT NULL DEFAULT 8453,
       auto_connect INTEGER NOT NULL DEFAULT 1,
       verified_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS embedded_wallets (
+      google_uid TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      address TEXT NOT NULL,
+      encryption_mode TEXT NOT NULL DEFAULT 'google_only',
+      private_key_enc TEXT NOT NULL,
+      pin_salt TEXT,
+      pin_verifier_hash TEXT,
+      pin_failed_attempts INTEGER NOT NULL DEFAULT 0,
+      pin_locked_until TEXT,
+      last_exported_at TEXT,
+      created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
 

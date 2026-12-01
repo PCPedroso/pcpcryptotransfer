@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { AlertTriangle, Check, Copy, CreditCard, Flag, Info, Plus, QrCode, Share2, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, CreditCard, Flag, Fuel, Info, Plus, QrCode, Share2, X } from 'lucide-react';
 import { MAINNET_NETWORKS, getNetworkConfig, type NetworkKey, type TokenSymbol } from '../../shared/networks.ts';
 import {
   formatBrlFromCents,
@@ -10,7 +10,12 @@ import {
   type QuoteLockDTO,
 } from '../../shared/types.ts';
 import { apiRequest } from '../lib/api.ts';
-import { executeDirectErc20Transfer, type ConnectedWalletState } from '../lib/wallet.ts';
+import {
+  executeDirectErc20Transfer,
+  readWalletNetworkBalances,
+  type ConnectedWalletState,
+  type NetworkWalletBalances,
+} from '../lib/wallet.ts';
 import type { LinkItem } from './LinksPage.tsx';
 
 export interface ChargeItem {
@@ -38,6 +43,7 @@ export interface ChargeItem {
 
 interface Props {
   wallet?: ConnectedWalletState | null;
+  walletBalances?: NetworkWalletBalances[];
   links: LinkItem[];
   charges: ChargeItem[];
   initialChargePublicId?: string | null;
@@ -46,6 +52,7 @@ interface Props {
 
 export function ChargesPage({
   wallet = null,
+  walletBalances,
   links,
   charges,
   initialChargePublicId,
@@ -99,9 +106,45 @@ export function ChargesPage({
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  const [fetchedPayBalance, setFetchedPayBalance] = useState<NetworkWalletBalances | null>(null);
+  const [loadingPayBalance, setLoadingPayBalance] = useState(false);
+
+  const cachedPayBalance = useMemo(
+    () => walletBalances?.find((b) => b.networkKey === payNet) ?? null,
+    [walletBalances, payNet]
+  );
+  const activePayBalance = fetchedPayBalance ?? cachedPayBalance;
+  const payNetConfig = getNetworkConfig(payNet);
+  const payGasSymbol = activePayBalance?.nativeSymbol ?? payNetConfig?.nativeCurrencySymbol ?? 'ETH';
+  const hasZeroPayGas = useMemo(() => {
+    if (!wallet || !activePayBalance || activePayBalance.nativeStatus === 'error') return false;
+    try {
+      return BigInt(activePayBalance.nativeBalanceWei) === 0n;
+    } catch {
+      return false;
+    }
+  }, [wallet, activePayBalance]);
+
   useEffect(() => {
     if (!linkId && activeLinks.length > 0) setLinkId(activeLinks[0].id);
   }, [activeLinks, linkId]);
+
+  useEffect(() => {
+    setFetchedPayBalance(null);
+    if (!payingCharge || !wallet || cachedPayBalance) return;
+    let active = true;
+    setLoadingPayBalance(true);
+    void readWalletNetworkBalances(wallet, payNet)
+      .then((res) => {
+        if (active) setFetchedPayBalance(res);
+      })
+      .finally(() => {
+        if (active) setLoadingPayBalance(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [payingCharge, wallet, payNet, cachedPayBalance]);
 
   useEffect(() => {
     if (initialChargePublicId && wallet) {
@@ -769,6 +812,30 @@ export function ChargesPage({
                   ))}
                 </select>
               </div>
+            </div>
+
+            <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] px-3.5 py-2.5 text-xs space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[var(--app-text-muted)]">
+                  <Fuel className="h-3.5 w-3.5 text-[var(--app-accent-fg)] shrink-0" aria-hidden="true" />
+                  Saldo de gás ({payGasSymbol}) · {payNetConfig?.shortName ?? payNet}
+                </span>
+                <span className="font-mono font-medium text-[var(--app-text)] tabular-nums">
+                  {activePayBalance?.nativeStatus === 'error'
+                    ? 'Falha ao consultar'
+                    : activePayBalance
+                      ? `${formatTokenUnits(activePayBalance.nativeBalanceWei, 18, 5)} ${payGasSymbol}`
+                      : loadingPayBalance
+                        ? '...'
+                        : `— ${payGasSymbol}`}
+                </span>
+              </div>
+              {hasZeroPayGas && (
+                <p className="flex items-center gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  Sem saldo de {payGasSymbol} para pagar a taxa de gás nesta rede.
+                </p>
+              )}
             </div>
 
             {payIntent && (

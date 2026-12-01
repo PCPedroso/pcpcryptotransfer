@@ -162,7 +162,7 @@ export function LimitsPage({ limits, tierPolicies }: Props) {
                 const meta = TIER_CYCLE_META[t];
                 const style = TIER_WALLET_STYLES[t];
                 const criteriaMap: Record<TierLevel, string> = {
-                  N0: 'Carteira nova (sem KYC)',
+                  N0: 'Carteira nova',
                   N1: '7+ dias, 3+ ops concluídas, 1+ vínculo ativo, zero denúncias',
                   N2: '30+ dias, R$ 5 mil+ movimentados, 3+ vínculos, faturas em dia',
                   N3: 'Verificação adicional opcional',

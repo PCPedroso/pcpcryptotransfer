@@ -41,6 +41,18 @@ import {
   verifyStepUpTypedSignature,
 } from './server/auth.ts';
 import { appendAuditLog, db, decryptSensitive, encryptSensitive, hashToken, initDatabase } from './server/db.ts';
+import {
+  clearSessionUnlockByToken,
+  disableEmbeddedPin,
+  exportEmbeddedPrivateKey,
+  getEmbeddedWalletStatus,
+  provisionOrActivateEmbeddedWallet,
+  resetForgottenEmbeddedWallet,
+  sendEmbeddedErc20Transfer,
+  setOrChangeEmbeddedPin,
+  signEmbeddedTypedData,
+  unlockEmbeddedWalletWithPin,
+} from './server/embeddedWallet.ts';
 import { type GoogleAuthRequest, requireGoogleAuth } from './server/firebaseAdmin.ts';
 import {
   applyInvoiceSettlementFifo,
@@ -201,6 +213,7 @@ app.post('/api/v1/auth/nonce', rateLimit(30), (req, res) => {
 });
 
 const VALID_PROVIDER_KINDS = [
+  'google-embedded',
   'metamask',
   'rabby',
   'coinbase',
@@ -444,6 +457,7 @@ app.post('/api/v1/auth/restore-linked', rateLimit(30), (req: GoogleAuthRequest, 
   }
 
   const token = signSessionToken(row.id, row.primary_address, req.googleUser!.uid);
+  const embeddedStatus = getEmbeddedWalletStatus(req.googleUser!.uid, token);
   res.json({
     linked: true,
     autoConnect: true,
@@ -451,10 +465,36 @@ app.post('/api/v1/auth/restore-linked', rateLimit(30), (req: GoogleAuthRequest, 
     token,
     user: serializeUserProfile(row),
     wallet: walletMeta,
+    embeddedStatus: embeddedStatus.exists ? embeddedStatus : null,
   });
 });
 
+app.post('/api/v1/auth/embedded/provision', rateLimit(15), (req: GoogleAuthRequest, res) => {
+  try {
+    const result = provisionOrActivateEmbeddedWallet({
+      googleUid: req.googleUser!.uid,
+      email: req.googleUser!.email,
+    });
+    const token = signSessionToken(result.user.id, result.user.primary_address, req.googleUser!.uid);
+    const embeddedStatus = getEmbeddedWalletStatus(req.googleUser!.uid, token);
+    res.json({
+      created: result.created,
+      token,
+      user: serializeUserProfile(result.user),
+      wallet: result.wallet,
+      embeddedStatus,
+    });
+  } catch (err) {
+    res.status(500).json({
+      code: 'EMBEDDED_PROVISION_ERROR',
+      message: err instanceof Error ? err.message : 'Erro ao provisionar Carteira Google integrada.',
+    });
+  }
+});
+
 app.post('/api/v1/auth/disconnect-wallet', rateLimit(30), (req: GoogleAuthRequest, res) => {
+  const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : null;
+  clearSessionUnlockByToken(bearer);
   db.prepare('UPDATE google_wallet_links SET auto_connect = 0, updated_at = ? WHERE google_uid = ?').run(
     new Date().toISOString(),
     req.googleUser!.uid
@@ -486,7 +526,9 @@ app.post('/api/v1/auth/sandbox-init', requireAdmin, rateLimit(15), (req, res) =>
   }
 });
 
-app.post('/api/v1/auth/logout', (_req, res) => {
+app.post('/api/v1/auth/logout', (req, res) => {
+  const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : null;
+  clearSessionUnlockByToken(bearer);
   res.json({ ok: true });
 });
 
@@ -653,6 +695,211 @@ app.post('/api/v1/wallets', requireAuth, async (req: AuthenticatedRequest, res) 
   }
 
   res.status(201).json({ id, address: screen.checksumAddress, verifiedAt: now });
+});
+
+app.get('/api/v1/wallet/embedded/status', rateLimit(30), (req: GoogleAuthRequest, res) => {
+  const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : null;
+  const status = getEmbeddedWalletStatus(req.googleUser!.uid, bearer);
+  res.json({ status });
+});
+
+app.post('/api/v1/wallet/embedded/unlock', requireAuth, rateLimit(20), (req: AuthenticatedRequest, res) => {
+  const parsed = z.object({ pin: z.string().min(1).max(64) }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ code: 'INVALID_INPUT', message: 'Informe o PIN para desbloquear.' });
+    return;
+  }
+  const sessionToken = req.headers.authorization!.slice(7).trim();
+  const result = unlockEmbeddedWalletWithPin({
+    googleUid: req.googleUser!.uid,
+    sessionToken,
+    pin: parsed.data.pin,
+  });
+  if (!result.ok) {
+    res.status(result.status).json({ code: result.code, message: result.message });
+    return;
+  }
+  res.json({ ok: true, status: result.status });
+});
+
+app.post('/api/v1/wallet/embedded/pin', rateLimit(15), (req: GoogleAuthRequest, res) => {
+  const parsed = z
+    .object({
+      currentPin: z.string().optional(),
+      newPin: z.string().min(6).max(64),
+      acknowledgedIrreversible: z.boolean(),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      code: 'INVALID_PIN_FORMAT',
+      message: 'O PIN deve ter entre 6 e 64 caracteres e requer confirmação explícita de ciência.',
+    });
+    return;
+  }
+  const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : null;
+  const result = setOrChangeEmbeddedPin({
+    googleUid: req.googleUser!.uid,
+    actorEmail: req.googleUser!.email,
+    sessionToken: bearer,
+    currentPin: parsed.data.currentPin,
+    newPin: parsed.data.newPin,
+    acknowledgedIrreversible: parsed.data.acknowledgedIrreversible,
+  });
+  if (!result.ok) {
+    res.status(result.status).json({ code: result.code, message: result.message });
+    return;
+  }
+  res.json({ ok: true, status: result.status });
+});
+
+app.delete('/api/v1/wallet/embedded/pin', rateLimit(15), (req: GoogleAuthRequest, res) => {
+  const parsed = z.object({ currentPin: z.string().min(1).max(64) }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ code: 'CURRENT_PIN_REQUIRED', message: 'Informe o PIN atual para remover a proteção.' });
+    return;
+  }
+  const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : null;
+  const result = disableEmbeddedPin({
+    googleUid: req.googleUser!.uid,
+    actorEmail: req.googleUser!.email,
+    sessionToken: bearer,
+    currentPin: parsed.data.currentPin,
+  });
+  if (!result.ok) {
+    res.status(result.status).json({ code: result.code, message: result.message });
+    return;
+  }
+  res.json({ ok: true, status: result.status });
+});
+
+app.post('/api/v1/wallet/embedded/export', rateLimit(10), (req: GoogleAuthRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+
+  const parsed = z
+    .object({
+      pin: z.string().optional(),
+      confirmedRisk: z.boolean(),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ code: 'INVALID_INPUT', message: 'Confirme ciência dos riscos antes de exportar.' });
+    return;
+  }
+
+  const result = exportEmbeddedPrivateKey({
+    googleUid: req.googleUser!.uid,
+    actorEmail: req.googleUser!.email,
+    pin: parsed.data.pin,
+    confirmedRisk: parsed.data.confirmedRisk,
+  });
+  if (!result.ok) {
+    res.status(result.status).json({ code: result.code, message: result.message });
+    return;
+  }
+
+  res.json({
+    address: result.address,
+    privateKey: result.privateKey,
+    encryptionMode: result.encryptionMode,
+  });
+});
+
+app.post('/api/v1/wallet/embedded/reset', rateLimit(5), (req: GoogleAuthRequest, res) => {
+  const parsed = z
+    .object({
+      confirmLossOfOldAddress: z.boolean(),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ code: 'LOSS_ACK_REQUIRED', message: 'Confirme perda irreversível do endereço antigo.' });
+    return;
+  }
+
+  const result = resetForgottenEmbeddedWallet({
+    googleUid: req.googleUser!.uid,
+    actorEmail: req.googleUser!.email,
+    confirmLossOfOldAddress: parsed.data.confirmLossOfOldAddress,
+  });
+  if (!result.ok) {
+    res.status(result.status).json({ code: result.code, message: result.message });
+    return;
+  }
+
+  const token = signSessionToken(result.user.id, result.user.primary_address, req.googleUser!.uid);
+  const embeddedStatus = getEmbeddedWalletStatus(req.googleUser!.uid, token);
+  res.json({
+    ok: true,
+    token,
+    user: serializeUserProfile(result.user),
+    wallet: result.wallet,
+    embeddedStatus,
+  });
+});
+
+app.post('/api/v1/wallet/embedded/sign-typed', requireAuth, rateLimit(30), async (req: AuthenticatedRequest, res) => {
+  const parsed = z
+    .object({
+      chainId: z.number().int().positive(),
+      primaryType: z.enum(['StepUpAction', 'MutualLinkAccept']),
+      message: z.record(z.string(), z.unknown()),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ code: 'INVALID_INPUT', message: 'Parâmetros EIP-712 inválidos.' });
+    return;
+  }
+
+  const sessionToken = req.headers.authorization!.slice(7).trim();
+  const result = await signEmbeddedTypedData({
+    googleUid: req.googleUser!.uid,
+    sessionAddress: req.auth!.address,
+    sessionToken,
+    chainId: parsed.data.chainId,
+    primaryType: parsed.data.primaryType,
+    message: parsed.data.message,
+  });
+  if (!result.ok) {
+    res.status(result.status).json({ code: result.code, message: result.message });
+    return;
+  }
+  res.json({ signature: result.signature });
+});
+
+app.post('/api/v1/wallet/embedded/transfer-erc20', requireAuth, rateLimit(20), async (req: AuthenticatedRequest, res) => {
+  const parsed = z
+    .object({
+      networkKey: z.enum(VALID_NETWORK_KEYS),
+      tokenSymbol: z.enum(VALID_TOKENS),
+      to: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+      amountSmallest: z.string().regex(/^[0-9]+$/),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ code: 'INVALID_INPUT', message: 'Parâmetros de transferência ERC-20 inválidos.' });
+    return;
+  }
+
+  const sessionToken = req.headers.authorization!.slice(7).trim();
+  const result = await sendEmbeddedErc20Transfer({
+    googleUid: req.googleUser!.uid,
+    sessionAddress: req.auth!.address,
+    sessionToken,
+    networkKey: parsed.data.networkKey,
+    tokenSymbol: parsed.data.tokenSymbol,
+    to: parsed.data.to as `0x${string}`,
+    amountSmallest: parsed.data.amountSmallest,
+  });
+  if (!result.ok) {
+    res.status(result.status).json({
+      code: result.code,
+      message: result.message,
+      ...(result.details ?? {}),
+    });
+    return;
+  }
+  res.json({ txHash: result.txHash });
 });
 
 // ==========================================

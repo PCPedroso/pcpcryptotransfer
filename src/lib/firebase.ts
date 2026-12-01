@@ -121,7 +121,9 @@ export async function signOutGoogle(): Promise<void> {
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const VALID_EVM_RE = /^0x[a-fA-F0-9]{40}$/;
 const VALID_NETWORKS = new Set<string>(NETWORK_LIST.map((n) => n.key));
+const VALID_READ_NETWORKS = new Set<string>([...VALID_NETWORKS, 'bsc']);
 const VALID_PROVIDER_KINDS = new Set<WalletProviderKind>([
+  'google-embedded',
   'metamask',
   'rabby',
   'coinbase',
@@ -308,7 +310,7 @@ export async function loadSavedContacts(
         typeof d.address !== 'string' ||
         !VALID_EVM_RE.test(d.address) ||
         typeof d.network !== 'string' ||
-        !VALID_NETWORKS.has(d.network) ||
+        !VALID_READ_NETWORKS.has(d.network) ||
         typeof d.nickname !== 'string' ||
         d.nickname.trim().length < 2
       ) {
@@ -478,7 +480,7 @@ export async function loadSavedTransfers(
         typeof d.recipientAddress !== 'string' ||
         !VALID_EVM_RE.test(d.recipientAddress) ||
         typeof d.network !== 'string' ||
-        !VALID_NETWORKS.has(d.network) ||
+        !VALID_READ_NETWORKS.has(d.network) ||
         (d.token !== 'USDC' && d.token !== 'USDT') ||
         typeof d.amountSmallest !== 'string' ||
         !/^[0-9]+$/.test(d.amountSmallest)

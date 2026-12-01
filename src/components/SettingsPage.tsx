@@ -1,4 +1,5 @@
 import { Check, Moon, Sun } from 'lucide-react';
+import type { EmbeddedWalletStatus } from '../../shared/types.ts';
 import {
   DARK_PRESETS,
   LIGHT_PRESETS,
@@ -7,13 +8,30 @@ import {
   type ThemeMode,
   type ThemePreferences,
 } from '../lib/theme.ts';
+import {
+  EmbeddedWalletSecurityPanel,
+  type ResetEmbeddedResult,
+} from './EmbeddedWalletSecurityPanel.tsx';
 
 interface Props {
   preferences: ThemePreferences;
   onUpdatePreferences: (next: ThemePreferences) => void;
+  embeddedStatus?: EmbeddedWalletStatus | null;
+  walletAddress?: string | null;
+  onRefreshEmbeddedStatus?: () => Promise<void>;
+  onResetEmbeddedWallet?: (res: ResetEmbeddedResult) => Promise<void> | void;
+  onProvisionEmbeddedWallet?: () => Promise<void>;
 }
 
-export function SettingsPage({ preferences, onUpdatePreferences }: Props) {
+export function SettingsPage({
+  preferences,
+  onUpdatePreferences,
+  embeddedStatus = null,
+  walletAddress = null,
+  onRefreshEmbeddedStatus,
+  onResetEmbeddedWallet,
+  onProvisionEmbeddedWallet,
+}: Props) {
   function selectLightDefault(id: LightPresetId) {
     onUpdatePreferences({
       ...preferences,
@@ -40,6 +58,16 @@ export function SettingsPage({ preferences, onUpdatePreferences }: Props) {
 
   return (
     <div className="space-y-5">
+      {onRefreshEmbeddedStatus && (
+        <EmbeddedWalletSecurityPanel
+          embeddedStatus={embeddedStatus}
+          walletAddress={walletAddress}
+          onRefreshStatus={onRefreshEmbeddedStatus}
+          onResetWalletDone={onResetEmbeddedWallet}
+          onProvisionWallet={onProvisionEmbeddedWallet}
+        />
+      )}
+
       <section className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-4 sm:p-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>

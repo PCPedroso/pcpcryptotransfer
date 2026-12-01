@@ -77,21 +77,23 @@ describe('shared/types — formatação e aritmética de precisão', () => {
 
 describe('shared/networks — catálogo oficial de redes e tokens', () => {
   it('separa corretamente redes mainnet e testnet sem duplicidade de chainId', () => {
-    assert.ok(MAINNET_NETWORKS.length >= 5);
+    assert.equal(MAINNET_NETWORKS.length, 4);
     assert.ok(TESTNET_NETWORKS.length >= 4);
     assert.equal(MAINNET_NETWORKS.length + TESTNET_NETWORKS.length, NETWORK_LIST.length);
+    assert.equal(getNetworkConfig('bsc'), undefined);
 
     const chainIds = NETWORK_LIST.map((n) => n.chainId);
     assert.equal(new Set(chainIds).size, chainIds.length);
   });
 
-  it('garante apenas emissores nativos oficiais (Base sem USDT ponteado, BSC USDT com 18 decimais)', () => {
+  it('garante apenas emissores nativos oficiais (Base sem USDT ponteado; Polygon, Arbitrum e Optimism com USDC/USDT 6 decimais)', () => {
     assert.equal(getTokenConfig('base', 'USDC')?.decimals, 6);
     assert.equal(getTokenConfig('base', 'USDT'), undefined);
-    assert.equal(getTokenConfig('bsc', 'USDT')?.decimals, 18);
-    assert.equal(getTokenConfig('bsc', 'USDC'), undefined);
     assert.equal(getTokenConfig('polygon', 'USDC')?.isNativeIssuer, true);
     assert.equal(getTokenConfig('polygon', 'USDT')?.isNativeIssuer, true);
+    assert.equal(getTokenConfig('polygon', 'USDT')?.decimals, 6);
+    assert.equal(getTokenConfig('arbitrum', 'USDT')?.decimals, 6);
+    assert.equal(getTokenConfig('optimism', 'USDT')?.decimals, 6);
   });
 
   it('consulta configuração de rede e gera URL de explorer corretamente', () => {

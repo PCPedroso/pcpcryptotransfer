@@ -5,7 +5,6 @@ export type NetworkKey =
   | 'polygon'
   | 'arbitrum'
   | 'optimism'
-  | 'bsc'
   | 'base-sepolia'
   | 'polygon-amoy'
   | 'arbitrum-sepolia'
@@ -41,7 +40,7 @@ export interface NetworkConfig {
 /**
  * Configuração única de redes e tokens oficiais.
  * Endereços verificados na documentação oficial da Circle (USDC) e Tether (USDT / USDT0).
- * Tokens ponteados não são aceitos no MVP (ex.: USDC na BNB Chain ou USDT ponteado na Base).
+ * Tokens ponteados não são aceitos no MVP (ex.: USDT ponteado na Base).
  * Tesouraria configurada para multisig Safe por rede (substituir pelos endereços Safe finais antes de mainnet).
  */
 export const NETWORKS: Record<NetworkKey, NetworkConfig> = {
@@ -170,32 +169,6 @@ export const NETWORKS: Record<NetworkKey, NetworkConfig> = {
         decimals: 6,
         isNativeIssuer: true,
         officialDocSource: 'usdt0.to / optimistic.etherscan.io',
-      },
-    },
-  },
-  bsc: {
-    key: 'bsc',
-    chainId: 56,
-    name: 'BNB Chain',
-    shortName: 'BNB Chain',
-    isTestnet: false,
-    nativeCurrencySymbol: 'BNB',
-    explorerUrl: 'https://bscscan.com',
-    explorerTxPath: '/tx/',
-    explorerAddressPath: '/address/',
-    rpcUrls: ['https://bsc-dataseed.binance.org', 'https://bsc-rpc.publicnode.com', 'https://bsc-dataseed1.defibit.io'],
-    requiredConfirmations: 15,
-    estimatedGasBrl: 0.18,
-    treasuryAddress: '0x71C7656EC7ab88b098defB751B7401B5f6d8976F',
-    lastVerifiedAt: '2026-11-27',
-    tokens: {
-      USDT: {
-        symbol: 'USDT',
-        name: 'Tether USD (BEP-20, 18 decimais)',
-        address: '0x55d398326f99059fF775485246999027B3197955',
-        decimals: 18,
-        isNativeIssuer: true,
-        officialDocSource: 'tether.to / bscscan.com',
       },
     },
   },

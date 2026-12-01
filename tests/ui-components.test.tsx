@@ -9,6 +9,9 @@ import { ChargesPage } from '../src/components/ChargesPage.tsx';
 import { ConnectWalletModal } from '../src/components/ConnectWalletModal.tsx';
 import { ContactsPage } from '../src/components/ContactsPage.tsx';
 import { DesktopSidebar } from '../src/components/DesktopSidebar.tsx';
+import { EmbeddedActionModal } from '../src/components/EmbeddedActionModal.tsx';
+import { EmbeddedWalletSecurityPanel } from '../src/components/EmbeddedWalletSecurityPanel.tsx';
+import { ExportPrivateKeyModal } from '../src/components/ExportPrivateKeyModal.tsx';
 import { GoogleLoginGate } from '../src/components/GoogleLoginGate.tsx';
 import { HistoryPage } from '../src/components/HistoryPage.tsx';
 import { InvoicesPage } from '../src/components/InvoicesPage.tsx';
@@ -20,7 +23,12 @@ import { SendPage } from '../src/components/SendPage.tsx';
 import { SettingsPage } from '../src/components/SettingsPage.tsx';
 import { TopBar } from '../src/components/TopBar.tsx';
 import type { NetworkWalletBalances } from '../src/lib/wallet.ts';
-import type { LimitUsageSummary, QuoteSnapshot, UserProfile } from '../shared/types.ts';
+import type {
+  EmbeddedWalletStatus,
+  LimitUsageSummary,
+  QuoteSnapshot,
+  UserProfile,
+} from '../shared/types.ts';
 
 describe('src/components — renderização segura e regras de autorização na UI', () => {
   const sampleUser: UserProfile = {
@@ -99,7 +107,13 @@ describe('src/components — renderização segura e regras de autorização na 
     assert.doesNotMatch(publicHtml, /Maria Silva \(Conta A\)/);
     assert.doesNotMatch(publicHtml, /João Costa \(Conta B\)/);
     assert.match(publicHtml, /MetaMask/);
+    assert.match(publicHtml, /Rabby Wallet/);
     assert.match(publicHtml, /Coinbase Wallet/);
+    assert.match(publicHtml, /data-wallet-icon="metamask"/);
+    assert.match(publicHtml, /data-wallet-icon="rabby"/);
+    assert.match(publicHtml, /data-wallet-icon="coinbase"/);
+    assert.match(publicHtml, /<details[\s>]/);
+    assert.match(publicHtml, /Regras de custódia, passagem e privacidade/);
 
     const adminHtml = renderToStaticMarkup(
       createElement(ConnectWalletModal, {
@@ -130,8 +144,71 @@ describe('src/components — renderização segura e regras de autorização na 
       })
     );
     assert.match(html, /restrito a contas Google administrativas/i);
+    assert.doesNotMatch(html, /Carteira vinculada à conta Google/);
     assert.doesNotMatch(html, /Reconectar carteira vinculada/);
+    assert.doesNotMatch(html, />Conectar</);
     assert.match(html, /Desvincular/);
+    assert.match(html, />Vinculada</);
+
+    const activeLinkedHtml = renderToStaticMarkup(
+      createElement(ConnectWalletModal, {
+        open: true,
+        isAdminSession: false,
+        connectedAddress: '0xf7ad000000000000000000000000000000006568',
+        linkedWallet: {
+          ownerUid: 'u1',
+          address: '0xF7ad000000000000000000000000000000006568',
+          providerKind: 'google-embedded',
+          providerLabel: 'Carteira Google',
+          chainId: 8453,
+        },
+        onDisconnectSession: () => {},
+        onUnlinkWallet: async () => {},
+        onAuthenticated: () => {},
+      })
+    );
+    assert.match(activeLinkedHtml, />Ativa</);
+    assert.doesNotMatch(activeLinkedHtml, /Carteira vinculada à conta Google/);
+    assert.match(activeLinkedHtml, /Carteira Google \(Integrada\)/);
+    assert.match(activeLinkedHtml, /lucide-shield-check/);
+    assert.doesNotMatch(activeLinkedHtml, /Reconectar carteira vinculada/);
+    assert.doesNotMatch(activeLinkedHtml, />Conectar</);
+    assert.match(activeLinkedHtml, /grid-cols-2/);
+    assert.match(activeLinkedHtml, />Desconectar</);
+    assert.match(activeLinkedHtml, /Desvincular/);
+    assert.doesNotMatch(activeLinkedHtml, /Carteira integrada sem extensão/);
+    assert.doesNotMatch(activeLinkedHtml, /Em uso agora/);
+    assert.doesNotMatch(activeLinkedHtml, />Usar agora</);
+
+    const disconnectedLinkedHtml = renderToStaticMarkup(
+      createElement(ConnectWalletModal, {
+        open: true,
+        isAdminSession: false,
+        connectedAddress: null,
+        linkedWallet: {
+          ownerUid: 'u1',
+          address: '0xF7ad000000000000000000000000000000006568',
+          providerKind: 'google-embedded',
+          providerLabel: 'Carteira Google',
+          chainId: 8453,
+        },
+        onDisconnectSession: () => {},
+        onUnlinkWallet: async () => {},
+        onAuthenticated: () => {},
+      })
+    );
+    assert.match(disconnectedLinkedHtml, />Vinculada</);
+    assert.doesNotMatch(disconnectedLinkedHtml, /Carteira vinculada à conta Google/);
+    assert.match(disconnectedLinkedHtml, /Carteira Google \(Integrada\)/);
+    assert.match(disconnectedLinkedHtml, /lucide-shield-check/);
+    assert.doesNotMatch(disconnectedLinkedHtml, /Reconectar carteira vinculada/);
+    assert.doesNotMatch(disconnectedLinkedHtml, />Desconectar</);
+    assert.match(disconnectedLinkedHtml, /grid-cols-2/);
+    assert.match(disconnectedLinkedHtml, />Conectar</);
+    assert.match(disconnectedLinkedHtml, /bg-\[var\(--app-accent\)\]/);
+    assert.match(disconnectedLinkedHtml, /Desvincular/);
+    assert.doesNotMatch(disconnectedLinkedHtml, /Carteira integrada sem extensão/);
+    assert.doesNotMatch(disconnectedLinkedHtml, />Usar agora</);
   });
 
   it('AdminPage, OverviewPage, LimitsPage e SettingsPage renderizam estados iniciais sem falhas', () => {
@@ -333,15 +410,16 @@ describe('src/components — renderização segura e regras de autorização na 
         },
       },
       {
-        networkKey: 'bsc',
-        networkName: 'BNB Chain',
-        shortName: 'BNB Chain',
-        chainId: 56,
-        nativeSymbol: 'BNB',
-        nativeBalanceWei: '50000000000000000',
+        networkKey: 'polygon',
+        networkName: 'Polygon PoS',
+        shortName: 'Polygon',
+        chainId: 137,
+        nativeSymbol: 'POL',
+        nativeBalanceWei: '0',
+        nativeStatus: 'ok',
         tokens: {
-          USDC: { symbol: 'USDC', supported: false, status: 'unsupported', balanceSmallest: '0', decimals: 6, formatted: '—' },
-          USDT: { symbol: 'USDT', supported: true, status: 'ok', balanceSmallest: '40000000000000000000', decimals: 18, formatted: '40' },
+          USDC: { symbol: 'USDC', supported: true, status: 'ok', balanceSmallest: '0', decimals: 6, formatted: '0' },
+          USDT: { symbol: 'USDT', supported: true, status: 'ok', balanceSmallest: '40000000', decimals: 6, formatted: '40' },
         },
       },
     ];
@@ -362,9 +440,13 @@ describe('src/components — renderização segura e regras de autorização na 
       })
     );
     assert.match(overviewWithBal, /Saldos atuais da carteira \(USDC e USDT\)/);
+    assert.match(overviewWithBal, /Saldo de Gás por Rede \(ETH e POL\)/);
+    assert.match(overviewWithBal, /0,015 ETH/);
+    assert.match(overviewWithBal, /Sem gás · deposite POL/);
     assert.match(overviewWithBal, /125,5 USDC/);
     assert.match(overviewWithBal, /40 USDT/);
     assert.match(overviewWithBal, /Não suportado \(sem emissor nativo\)/);
+    assert.doesNotMatch(overviewWithBal, /BNB Chain/);
 
     const sendHtml = renderToStaticMarkup(
       createElement(SendPage, {
@@ -397,6 +479,8 @@ describe('src/components — renderização segura e regras de autorização na 
       })
     );
     assert.match(sendHtml, /Saldo atual na rede Base/);
+    assert.match(sendHtml, /Saldo de gás \(ETH\)/);
+    assert.match(sendHtml, /0,015 ETH/);
     assert.match(sendHtml, /125,5 USDC/);
     assert.match(sendHtml, /Indisponível na rede/);
     assert.match(sendHtml, /Apenas USDC nativo habilitado nesta rede/);
@@ -671,5 +755,115 @@ describe('src/components — renderização segura e regras de autorização na 
     assert.match(historyNoWallet, /Exportar CSV/);
     assert.doesNotMatch(historyNoWallet, /Conectar carteira/);
     assert.doesNotMatch(historyNoWallet, /Conectar p\/ CSV/);
+  });
+
+  it('renderiza Carteira Google integrada no ConnectWalletModal, OverviewPage, SettingsPage, EmbeddedActionModal e ExportPrivateKeyModal', () => {
+    const connectHtml = renderToStaticMarkup(
+      createElement(ConnectWalletModal, {
+        open: true,
+        isAdminSession: false,
+        onAuthenticated: () => {},
+      })
+    );
+    assert.match(connectHtml, /Carteira Google \(Integrada\)/);
+    assert.match(connectHtml, /não somos banco/);
+
+    const embeddedStatusNoPin: EmbeddedWalletStatus = {
+      exists: true,
+      address: sampleUser.primaryAddress as `0x${string}`,
+      encryptionMode: 'google_only',
+      hasPin: false,
+      pinUnlocked: true,
+      pinLockedUntil: null,
+      lastExportedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+
+    const panelHtml = renderToStaticMarkup(
+      createElement(EmbeddedWalletSecurityPanel, {
+        embeddedStatus: embeddedStatusNoPin,
+        onRefreshStatus: async () => {},
+      })
+    );
+    assert.match(panelHtml, /Desbloqueio automático via Google/);
+    assert.match(panelHtml, /com grandes poderes, vêm grandes responsabilidades/);
+    assert.match(panelHtml, /não somos banco/i);
+    assert.match(panelHtml, /Exportar Chave Privada \(0x\)/);
+    assert.match(panelHtml, /Ativar proteção com PIN/);
+
+    const embeddedStatusWithPinLocked: EmbeddedWalletStatus = {
+      ...embeddedStatusNoPin,
+      encryptionMode: 'google_plus_pin',
+      hasPin: true,
+      pinUnlocked: false,
+    };
+
+    const actionPinHtml = renderToStaticMarkup(
+      createElement(EmbeddedActionModal, {
+        open: true,
+        request: {
+          kind: 'transfer-erc20',
+          title: 'Confirmar envio on-chain (USDC)',
+          description: 'Enviar 10 USDC na rede Base.',
+          networkKey: 'base',
+          tokenSymbol: 'USDC',
+          to: '0x4e10000000000000000000000000000000008b2a',
+          amountFormatted: '10',
+        },
+        embeddedStatus: embeddedStatusWithPinLocked,
+        walletBalances: [
+          {
+            networkKey: 'base',
+            networkName: 'Base',
+            shortName: 'Base',
+            chainId: 8453,
+            nativeSymbol: 'ETH',
+            nativeBalanceWei: '0',
+            nativeStatus: 'ok',
+            tokens: {
+              USDC: { symbol: 'USDC', supported: true, status: 'ok', balanceSmallest: '10000000', decimals: 6, formatted: '10' },
+              USDT: { symbol: 'USDT', supported: false, status: 'unsupported', balanceSmallest: '0', decimals: 6, formatted: '—' },
+            },
+          },
+        ],
+        onCancel: () => {},
+        onConfirm: () => {},
+      })
+    );
+    assert.match(actionPinHtml, /PIN da Carteira Google/);
+    assert.match(actionPinHtml, /Esqueci meu PIN/);
+    assert.match(actionPinHtml, /Desbloquear e confirmar/);
+    assert.match(actionPinHtml, /Saldo de gás \(ETH\)/);
+    assert.match(actionPinHtml, /Sem saldo de ETH nesta rede/);
+
+    const exportHtml = renderToStaticMarkup(
+      createElement(ExportPrivateKeyModal, {
+        open: true,
+        hasPin: true,
+        walletAddress: sampleUser.primaryAddress,
+        onClose: () => {},
+      })
+    );
+    assert.match(exportHtml, /Exportar Chave Privada \(0x\)/);
+    assert.match(exportHtml, /PIN atual da Carteira Google/);
+    assert.match(exportHtml, /Revelar chave por 30s/);
+
+    const overviewEmbeddedHtml = renderToStaticMarkup(
+      createElement(OverviewPage, {
+        user: sampleUser,
+        quote: sampleQuote,
+        limits: sampleLimits,
+        pendingChargesCount: 0,
+        openInvoiceBrlCents: 0,
+        openInvoiceUsdMicros: 0,
+        recentTransfers: [],
+        walletProviderKind: 'google-embedded',
+        walletProviderLabel: 'Carteira Google',
+        onOpenSettings: () => {},
+        onNavigate: () => {},
+      })
+    );
+    assert.match(overviewEmbeddedHtml, /Carteira Google de passagem/);
+    assert.match(overviewEmbeddedHtml, /PIN e Exportação/);
   });
 });

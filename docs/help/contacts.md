@@ -24,7 +24,7 @@ A tela **Contatos** funciona como uma agenda protegida de endereços de destino 
 ## O que é possível fazer aqui
 
 - **Visualizar agenda salva**: Consulte apelido, endereço completo/abreviado, rede associada, status (`em_carencia`, `ativo`, `bloqueado`) e data restante da carência.
-- **Cadastrar novo contato**: Informe apelido, endereço `0x...` e rede (`Base`, `Polygon`, `Arbitrum`, `Optimism`, `BNB Chain` ou testnets em Sandbox), confira a triagem automática em tempo real, marque a confirmação multi-chain e assine `StepUpAction` (`adicionar_contato`) via EIP-712 na sua carteira.
+- **Cadastrar novo contato**: Informe apelido, endereço `0x...` e rede (`Base`, `Polygon`, `Arbitrum`, `Optimism` ou testnets em Sandbox), confira a triagem automática em tempo real, marque a confirmação multi-chain e assine `StepUpAction` (`adicionar_contato`) via EIP-712 na sua carteira.
 - **Confirmar alerta de similaridade**: Caso o endereço digitado tenha os mesmos `4` caracteres iniciais (após `0x`) e `4` finais de outro contato já salvo, o sistema exige confirmação explícita antes de prosseguir.
 - **Editar apelido ou remover contato**: Atualize ou exclua contatos da sua agenda (com sincronização segura).
 

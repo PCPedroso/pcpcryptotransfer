@@ -69,7 +69,7 @@ service cloud.firestore {
         && isValidId(data.ownerUid)
         && isValidEvmAddress(data.address)
         && data.providerKind is string
-        && data.providerKind in ['metamask', 'rabby', 'coinbase', 'other', 'sandbox-a', 'sandbox-b']
+        && data.providerKind in ['google-embedded', 'metamask', 'rabby', 'coinbase', 'other', 'sandbox-a', 'sandbox-b']
         && data.providerLabel is string
         && data.providerLabel.size() >= 1
         && data.providerLabel.size() <= 64

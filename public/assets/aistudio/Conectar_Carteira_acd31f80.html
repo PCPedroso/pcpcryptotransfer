@@ -1,0 +1,510 @@
+<!-- Conectar Carteira SIWE — Melhorado (Mobile) -->
+<!DOCTYPE html><html lang="pt-BR" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Conectar Carteira (SIWE) — PCP Crypto Transfer</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-bg': '#f8fafc',
+        'light-surface': '#ffffff',
+        'light-on-surface': '#0f172a',
+        'light-surface-alt': '#f1f5f9',
+        'light-on-surface-alt': '#0f172a',
+        'light-border': '#e2e8f0',
+        'light-text-muted': '#64748b',
+        'light-text-muted-alt': '#475569',
+        'light-primary': '#0f766e',
+        'light-on-primary': '#ffffff',
+        'light-primary-hover': '#115e59',
+        'light-primary-soft': '#f0fdfa',
+        'light-on-primary-soft': '#0f766e',
+        'light-success': '#047857',
+        'light-on-success': '#ffffff',
+        'light-success-soft': '#ecfdf5',
+        'light-on-success-soft': '#047857',
+        'light-warning': '#b45309',
+        'light-on-warning': '#ffffff',
+        'light-warning-soft': '#fffbeb',
+        'light-on-warning-soft': '#b45309',
+        'light-error': '#b91c1c',
+        'light-on-error': '#ffffff',
+        'light-error-soft': '#fef2f2',
+        'light-on-error-soft': '#b91c1c',
+        'dark-bg': '#0b1120',
+        'dark-surface': '#111827',
+        'dark-on-surface': '#f1f5f9',
+        'dark-surface-alt': '#1e293b',
+        'dark-on-surface-alt': '#f1f5f9',
+        'dark-border': '#1e293b',
+        'dark-text-muted': '#94a3b8',
+        'dark-text-muted-alt': '#94a3b8',
+        'dark-primary': '#0d9488',
+        'dark-on-primary': '#1D1D1D',
+        'dark-primary-hover': '#0f766e',
+        'dark-primary-soft': '#112e39',
+        'dark-on-primary-soft': '#2dd4bf',
+        'dark-accent-fg': '#2dd4bf',
+        'dark-success': '#059669',
+        'dark-on-success': '#1C1C1C',
+        'dark-success-soft': '#0d2b24',
+        'dark-on-success-soft': '#34d399',
+        'dark-warning': '#d97706',
+        'dark-on-warning': '#2A2A2A',
+        'dark-warning-soft': '#2a1f0d',
+        'dark-on-warning-soft': '#fbbf24',
+        'dark-error': '#dc2626',
+        'dark-on-error': '#ffffff',
+        'dark-error-soft': '#2c1317',
+        'dark-on-error-soft': '#f87171',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        '3xl': '48px',
+      },
+      fontFamily: {
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"DM Sans"', 'sans-serif'],
+        'label': ['"DM Sans"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-sm': ['16px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'mono-md': ['16px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '500' }],
+        'mono-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-xs': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-bg dark:bg-dark-bg text-light-on-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full bg-light-bg dark:bg-dark-bg flex items-end sm:items-center justify-center p-0 sm:p-lg" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Modal / Bottom-Sheet Container -->
+    <div role="dialog" aria-modal="true" aria-labelledby="modal-title" class="w-full max-w-[560px] bg-light-surface dark:bg-dark-surface border-t sm:border border-light-border dark:border-dark-border rounded-t-lg sm:rounded-md p-lg sm:p-xl flex flex-col gap-lg">
+      <!-- Mobile Sheet Handle -->
+      <div class="sm:hidden flex justify-center">
+        <span class="w-[36px] h-[4px] rounded-full bg-light-border dark:bg-dark-border" aria-hidden="true"></span>
+      </div>
+
+      <!-- Modal Header -->
+      <header class="flex items-start justify-between gap-md">
+        <div class="flex flex-col gap-xs">
+          <h1 id="modal-title" data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Conectar Carteira (SIWE)</h1>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-text-muted dark:text-dark-text-muted text-pretty">
+            Autenticação EIP-4361 sem custódia. Você assina apenas uma mensagem de posse.
+          </p>
+        </div>
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Fechar janela" class="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded bg-light-surface dark:bg-dark-surface text-light-text-muted dark:text-dark-text-muted border border-light-border dark:border-dark-border hover:bg-light-surface-alt dark:hover:bg-dark-surface-alt transition-colors duration-state-change ease-state-change cursor-pointer shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <!-- Section 1: Linked Wallet (Primary Focus) -->
+      <section aria-labelledby="linked-wallet-heading" class="p-lg rounded-md bg-light-primary-soft dark:bg-dark-primary-soft border border-light-primary dark:border-dark-primary flex flex-col gap-md">
+        <div class="flex items-center justify-between gap-sm">
+          <h2 id="linked-wallet-heading" data-design-text-token="label-md" class="font-body text-label-md text-light-on-primary-soft dark:text-dark-on-primary-soft">Carteira vinculada à conta Google</h2>
+          <span data-design-text-token="label-sm" class="font-body text-label-sm px-sm py-xs rounded-sm bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface border border-light-border dark:border-dark-border">Ativa</span>
+        </div>
+
+        <div class="flex items-center gap-sm">
+          <span class="material-symbols-outlined text-[20px] text-light-on-primary-soft dark:text-dark-on-primary-soft shrink-0" aria-hidden="true">account_balance_wallet</span>
+          <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums text-light-on-surface dark:text-dark-on-surface">Carteira Google · 0xF7ad…6568</span>
+        </div>
+
+        <div class="flex flex-col gap-sm pt-xs">
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="w-full inline-flex items-center justify-center gap-sm min-h-[44px] px-lg py-sm rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-hover dark:hover:bg-dark-primary-hover transition-colors duration-state-change ease-state-change cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">draw</span>
+            <span data-design-text-token="label-lg" class="font-body text-label-lg">Reconectar carteira vinculada</span>
+          </button>
+
+          <div class="grid grid-cols-2 gap-sm">
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center min-h-[44px] px-md py-sm rounded bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface border border-light-border dark:border-dark-border hover:bg-light-surface-alt dark:hover:bg-dark-surface-alt transition-colors duration-state-change ease-state-change cursor-pointer">
+              <span data-design-text-token="label-md" class="font-body text-label-md">Desconectar sessão</span>
+            </button>
+            <button type="button" class="inline-flex items-center justify-center min-h-[44px] px-md py-sm rounded bg-light-surface dark:bg-dark-surface text-light-error dark:text-dark-on-error-soft border border-light-border dark:border-dark-border hover:bg-light-error-soft dark:hover:bg-dark-error-soft transition-colors duration-state-change ease-state-change cursor-pointer">
+              <span data-design-text-token="label-md" class="font-body text-label-md">Desvincular</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 2: Integrated Wallet Option (Secondary Neutral Surface) -->
+      <section aria-labelledby="integrated-heading" class="flex flex-col gap-sm">
+        <h2 id="integrated-heading" data-design-text-token="label-md" class="font-body text-label-md text-light-text-muted dark:text-dark-text-muted">Carteira integrada sem extensão</h2>
+        <div class="p-md rounded-md bg-light-surface-alt dark:bg-dark-surface-alt border border-light-border dark:border-dark-border flex flex-col sm:flex-row sm:items-center justify-between gap-md">
+          <div class="flex flex-col gap-xs">
+            <div class="flex items-center gap-xs">
+              <span class="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-accent-fg" aria-hidden="true">verified_user</span>
+              <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">Carteira Google (Integrada)</span>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-text-muted-alt dark:text-dark-text-muted-alt">
+              Operacional de passagem · PIN opcional e exportação 0x para MetaMask.
+            </p>
+          </div>
+          <button type="button" class="inline-flex items-center justify-center gap-xs min-h-[44px] px-md py-sm rounded bg-light-surface dark:bg-dark-surface text-light-primary dark:text-dark-accent-fg border border-light-border dark:border-dark-border hover:bg-light-bg dark:hover:bg-dark-bg transition-colors duration-state-change ease-state-change cursor-pointer shrink-0">
+            <span data-design-text-token="label-md" class="font-body text-label-md">Usar agora</span>
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Section 3: Browser Wallets (Full-width rows, zero truncation) -->
+      <section aria-labelledby="browser-wallets-heading" class="flex flex-col gap-sm">
+        <h2 id="browser-wallets-heading" data-design-text-token="label-md" class="font-body text-label-md text-light-text-muted dark:text-dark-text-muted">Carteiras de navegador (Autocustódia 100% externa)</h2>
+        <div class="flex flex-col gap-sm">
+          <a href="#metamask" class="min-h-[48px] px-md py-sm rounded bg-light-surface-alt dark:bg-dark-surface-alt border border-light-border dark:border-dark-border hover:border-light-primary dark:hover:border-dark-primary flex items-center justify-between gap-md transition-colors duration-state-change ease-state-change">
+            <div class="flex items-center gap-sm">
+              <span class="material-symbols-outlined text-[20px] text-light-on-surface dark:text-dark-on-surface" aria-hidden="true">account_balance_wallet</span>
+              <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">MetaMask</span>
+            </div>
+            <div class="flex items-center gap-xs text-light-text-muted-alt dark:text-dark-text-muted-alt">
+              <span data-design-text-token="label-sm" class="font-body text-label-sm">Não detectada · Baixar oficial</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
+            </div>
+          </a>
+
+          <a href="#rabby" class="min-h-[48px] px-md py-sm rounded bg-light-surface-alt dark:bg-dark-surface-alt border border-light-border dark:border-dark-border hover:border-light-primary dark:hover:border-dark-primary flex items-center justify-between gap-md transition-colors duration-state-change ease-state-change">
+            <div class="flex items-center gap-sm">
+              <span class="material-symbols-outlined text-[20px] text-light-on-surface dark:text-dark-on-surface" aria-hidden="true">account_balance_wallet</span>
+              <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">Rabby Wallet</span>
+            </div>
+            <div class="flex items-center gap-xs text-light-text-muted-alt dark:text-dark-text-muted-alt">
+              <span data-design-text-token="label-sm" class="font-body text-label-sm">Não detectada · Baixar oficial</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
+            </div>
+          </a>
+
+          <a href="#coinbase" class="min-h-[48px] px-md py-sm rounded bg-light-surface-alt dark:bg-dark-surface-alt border border-light-border dark:border-dark-border hover:border-light-primary dark:hover:border-dark-primary flex items-center justify-between gap-md transition-colors duration-state-change ease-state-change">
+            <div class="flex items-center gap-sm">
+              <span class="material-symbols-outlined text-[20px] text-light-on-surface dark:text-dark-on-surface" aria-hidden="true">account_balance_wallet</span>
+              <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">Coinbase Wallet</span>
+            </div>
+            <div class="flex items-center gap-xs text-light-text-muted-alt dark:text-dark-text-muted-alt">
+              <span data-design-text-token="label-sm" class="font-body text-label-sm">Não detectada · Baixar oficial</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
+            </div>
+          </a>
+        </div>
+      </section>
+
+      <!-- Section 4: Progressive Disclosure for Custody & Privacy Rules -->
+      <details class="rounded-md bg-light-surface-alt dark:bg-dark-surface-alt border border-light-border dark:border-dark-border p-md">
+        <summary class="flex items-center justify-between gap-sm cursor-pointer list-none min-h-[32px]">
+          <span class="flex items-center gap-sm">
+            <span class="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-accent-fg" aria-hidden="true">shield</span>
+            <span data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface dark:text-dark-on-surface">Regras de custódia, passagem e privacidade</span>
+          </span>
+          <span class="material-symbols-outlined text-[18px] text-light-text-muted-alt dark:text-dark-text-muted-alt" aria-hidden="true">expand_more</span>
+        </summary>
+        <div class="pt-md mt-sm border-t border-light-border dark:border-dark-border flex flex-col gap-xs">
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-text-muted-alt dark:text-dark-text-muted-alt text-pretty">
+            <strong>Carteiras de navegador:</strong> 100% não custodiais (você assina apenas uma mensagem EIP-4361 de posse).
+          </p>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-text-muted-alt dark:text-dark-text-muted-alt text-pretty">
+            <strong>Carteira Google Integrada:</strong> uso operacional de passagem — não somos banco e não oferecemos rendimentos; você pode ativar PIN criptográfico opcional ou exportar sua chave privada (0x) para MetaMask quando quiser. A blockchain pública é pseudonímica e rastreável.
+          </p>
+        </div>
+      </details>
+
+    </div>
+  </div>
+
+
+</body></html>
+
+<!-- Conectar Carteira SIWE — Melhorado (Desktop) -->
+<!DOCTYPE html><html lang="pt-BR" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Conectar Carteira (SIWE) — PCP Crypto Transfer</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-bg': '#f8fafc',
+        'light-surface': '#ffffff',
+        'light-on-surface': '#0f172a',
+        'light-surface-alt': '#f1f5f9',
+        'light-on-surface-alt': '#0f172a',
+        'light-border': '#e2e8f0',
+        'light-text-muted': '#64748b',
+        'light-text-muted-alt': '#475569',
+        'light-primary': '#0f766e',
+        'light-on-primary': '#ffffff',
+        'light-primary-hover': '#115e59',
+        'light-primary-soft': '#f0fdfa',
+        'light-on-primary-soft': '#0f766e',
+        'light-success': '#047857',
+        'light-on-success': '#ffffff',
+        'light-success-soft': '#ecfdf5',
+        'light-on-success-soft': '#047857',
+        'light-warning': '#b45309',
+        'light-on-warning': '#ffffff',
+        'light-warning-soft': '#fffbeb',
+        'light-on-warning-soft': '#b45309',
+        'light-error': '#b91c1c',
+        'light-on-error': '#ffffff',
+        'light-error-soft': '#fef2f2',
+        'light-on-error-soft': '#b91c1c',
+        'dark-bg': '#0b1120',
+        'dark-surface': '#111827',
+        'dark-on-surface': '#f1f5f9',
+        'dark-surface-alt': '#1e293b',
+        'dark-on-surface-alt': '#f1f5f9',
+        'dark-border': '#1e293b',
+        'dark-text-muted': '#94a3b8',
+        'dark-text-muted-alt': '#94a3b8',
+        'dark-primary': '#0d9488',
+        'dark-on-primary': '#1D1D1D',
+        'dark-primary-hover': '#0f766e',
+        'dark-primary-soft': '#112e39',
+        'dark-on-primary-soft': '#2dd4bf',
+        'dark-accent-fg': '#2dd4bf',
+        'dark-success': '#059669',
+        'dark-on-success': '#1C1C1C',
+        'dark-success-soft': '#0d2b24',
+        'dark-on-success-soft': '#34d399',
+        'dark-warning': '#d97706',
+        'dark-on-warning': '#2A2A2A',
+        'dark-warning-soft': '#2a1f0d',
+        'dark-on-warning-soft': '#fbbf24',
+        'dark-error': '#dc2626',
+        'dark-on-error': '#ffffff',
+        'dark-error-soft': '#2c1317',
+        'dark-on-error-soft': '#f87171',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        '3xl': '48px',
+      },
+      fontFamily: {
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"DM Sans"', 'sans-serif'],
+        'label': ['"DM Sans"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-sm': ['16px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'mono-md': ['16px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '500' }],
+        'mono-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-xs': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-bg dark:bg-dark-bg text-light-on-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[1024px] w-full bg-light-bg dark:bg-dark-bg flex items-center justify-center p-xl" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Desktop Centered Floating Modal -->
+    <div role="dialog" aria-modal="true" aria-labelledby="modal-title" class="w-full max-w-[560px] bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-md p-xl flex flex-col gap-lg">
+      <!-- Modal Header -->
+      <header class="flex items-start justify-between gap-md">
+        <div class="flex flex-col gap-xs">
+          <h1 id="modal-title" data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Conectar Carteira (SIWE)</h1>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-text-muted dark:text-dark-text-muted text-pretty">
+            Autenticação EIP-4361 sem custódia. Você assina apenas uma mensagem de posse.
+          </p>
+        </div>
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Fechar janela" class="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded bg-light-surface dark:bg-dark-surface text-light-text-muted dark:text-dark-text-muted border border-light-border dark:border-dark-border hover:bg-light-surface-alt dark:hover:bg-dark-surface-alt transition-colors duration-state-change ease-state-change cursor-pointer shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <!-- Section 1: Linked Wallet (Primary Focus) -->
+      <section aria-labelledby="linked-wallet-heading" class="p-lg rounded-md bg-light-primary-soft dark:bg-dark-primary-soft border border-light-primary dark:border-dark-primary flex flex-col gap-md">
+        <div class="flex items-center justify-between gap-sm">
+          <h2 id="linked-wallet-heading" data-design-text-token="label-md" class="font-body text-label-md text-light-on-primary-soft dark:text-dark-on-primary-soft">Carteira vinculada à conta Google</h2>
+          <span data-design-text-token="label-sm" class="font-body text-label-sm px-sm py-xs rounded-sm bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface border border-light-border dark:border-dark-border">Ativa</span>
+        </div>
+
+        <div class="flex items-center gap-sm">
+          <span class="material-symbols-outlined text-[20px] text-light-on-primary-soft dark:text-dark-on-primary-soft shrink-0" aria-hidden="true">account_balance_wallet</span>
+          <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums text-light-on-surface dark:text-dark-on-surface">Carteira Google · 0xF7ad…6568</span>
+        </div>
+
+        <div class="flex flex-col gap-sm pt-xs">
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="w-full inline-flex items-center justify-center gap-sm min-h-[44px] px-lg py-sm rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-hover dark:hover:bg-dark-primary-hover transition-colors duration-state-change ease-state-change cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">draw</span>
+            <span data-design-text-token="label-lg" class="font-body text-label-lg">Reconectar carteira vinculada</span>
+          </button>
+
+          <div class="grid grid-cols-2 gap-sm">
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center min-h-[44px] px-md py-sm rounded bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface border border-light-border dark:border-dark-border hover:bg-light-surface-alt dark:hover:bg-dark-surface-alt transition-colors duration-state-change ease-state-change cursor-pointer">
+              <span data-design-text-token="label-md" class="font-body text-label-md">Desconectar sessão</span>
+            </button>
+            <button type="button" class="inline-flex items-center justify-center min-h-[44px] px-md py-sm rounded bg-light-surface dark:bg-dark-surface text-light-error dark:text-dark-on-error-soft border border-light-border dark:border-dark-border hover:bg-light-error-soft dark:hover:bg-dark-error-soft transition-colors duration-state-change ease-state-change cursor-pointer">
+              <span data-design-text-token="label-md" class="font-body text-label-md">Desvincular</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 2: Integrated Wallet Option -->
+      <section aria-labelledby="integrated-heading" class="flex flex-col gap-sm">
+        <h2 id="integrated-heading" data-design-text-token="label-md" class="font-body text-label-md text-light-text-muted dark:text-dark-text-muted">Carteira integrada sem extensão</h2>
+        <div class="p-md rounded-md bg-light-surface-alt dark:bg-dark-surface-alt border border-light-border dark:border-dark-border flex items-center justify-between gap-md">
+          <div class="flex flex-col gap-xs">
+            <div class="flex items-center gap-xs">
+              <span class="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-accent-fg" aria-hidden="true">verified_user</span>
+              <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">Carteira Google (Integrada)</span>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-text-muted-alt dark:text-dark-text-muted-alt">
+              Operacional de passagem · PIN opcional e exportação 0x para MetaMask.
+            </p>
+          </div>
+          <button type="button" class="inline-flex items-center justify-center gap-xs min-h-[44px] px-md py-sm rounded bg-light-surface dark:bg-dark-surface text-light-primary dark:text-dark-accent-fg border border-light-border dark:border-dark-border hover:bg-light-bg dark:hover:bg-dark-bg transition-colors duration-state-change ease-state-change cursor-pointer shrink-0">
+            <span data-design-text-token="label-md" class="font-body text-label-md">Usar agora</span>
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Section 3: Browser Wallets (Full-width rows, zero truncation) -->
+      <section aria-labelledby="browser-wallets-heading" class="flex flex-col gap-sm">
+        <h2 id="browser-wallets-heading" data-design-text-token="label-md" class="font-body text-label-md text-light-text-muted dark:text-dark-text-muted">Carteiras de navegador (Autocustódia 100% externa)</h2>
+        <div class="flex flex-col gap-sm">
+          <a href="#metamask" class="min-h-[48px] px-md py-sm rounded bg-light-surface-alt dark:bg-dark-surface-alt border border-light-border dark:border-dark-border hover:border-light-primary dark:hover:border-dark-primary flex items-center justify-between gap-md transition-colors duration-state-change ease-state-change">
+            <div class="flex items-center gap-sm">
+              <span class="material-symbols-outlined text-[20px] text-light-on-surface dark:text-dark-on-surface" aria-hidden="true">account_balance_wallet</span>
+              <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">MetaMask</span>
+            </div>
+            <div class="flex items-center gap-xs text-light-text-muted-alt dark:text-dark-text-muted-alt">
+              <span data-design-text-token="label-sm" class="font-body text-label-sm">Não detectada · Baixar oficial</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
+            </div>
+          </a>
+
+          <a href="#rabby" class="min-h-[48px] px-md py-sm rounded bg-light-surface-alt dark:bg-dark-surface-alt border border-light-border dark:border-dark-border hover:border-light-primary dark:hover:border-dark-primary flex items-center justify-between gap-md transition-colors duration-state-change ease-state-change">
+            <div class="flex items-center gap-sm">
+              <span class="material-symbols-outlined text-[20px] text-light-on-surface dark:text-dark-on-surface" aria-hidden="true">account_balance_wallet</span>
+              <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">Rabby Wallet</span>
+            </div>
+            <div class="flex items-center gap-xs text-light-text-muted-alt dark:text-dark-text-muted-alt">
+              <span data-design-text-token="label-sm" class="font-body text-label-sm">Não detectada · Baixar oficial</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
+            </div>
+          </a>
+
+          <a href="#coinbase" class="min-h-[48px] px-md py-sm rounded bg-light-surface-alt dark:bg-dark-surface-alt border border-light-border dark:border-dark-border hover:border-light-primary dark:hover:border-dark-primary flex items-center justify-between gap-md transition-colors duration-state-change ease-state-change">
+            <div class="flex items-center gap-sm">
+              <span class="material-symbols-outlined text-[20px] text-light-on-surface dark:text-dark-on-surface" aria-hidden="true">account_balance_wallet</span>
+              <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">Coinbase Wallet</span>
+            </div>
+            <div class="flex items-center gap-xs text-light-text-muted-alt dark:text-dark-text-muted-alt">
+              <span data-design-text-token="label-sm" class="font-body text-label-sm">Não detectada · Baixar oficial</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
+            </div>
+          </a>
+        </div>
+      </section>
+
+      <!-- Section 4: Progressive Disclosure for Custody & Privacy Rules -->
+      <details class="rounded-md bg-light-surface-alt dark:bg-dark-surface-alt border border-light-border dark:border-dark-border p-md">
+        <summary class="flex items-center justify-between gap-sm cursor-pointer list-none min-h-[32px]">
+          <span class="flex items-center gap-sm">
+            <span class="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-accent-fg" aria-hidden="true">shield</span>
+            <span data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface dark:text-dark-on-surface">Regras de custódia, passagem e privacidade</span>
+          </span>
+          <span class="material-symbols-outlined text-[18px] text-light-text-muted-alt dark:text-dark-text-muted-alt" aria-hidden="true">expand_more</span>
+        </summary>
+        <div class="pt-md mt-sm border-t border-light-border dark:border-dark-border flex flex-col gap-xs">
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-text-muted-alt dark:text-dark-text-muted-alt text-pretty">
+            <strong>Carteiras de navegador:</strong> 100% não custodiais (você assina apenas uma mensagem EIP-4361 de posse).
+          </p>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-text-muted-alt dark:text-dark-text-muted-alt text-pretty">
+            <strong>Carteira Google Integrada:</strong> uso operacional de passagem — não somos banco e não oferecemos rendimentos; você pode ativar PIN criptográfico opcional ou exportar sua chave privada (0x) para MetaMask quando quiser. A blockchain pública é pseudonímica e rastreável.
+          </p>
+        </div>
+      </details>
+
+    </div>
+  </div>
+
+
+</body></html>

@@ -258,29 +258,32 @@ describe('src/lib/wallet — detecção, sandbox determinístico, silent check e
     assert.equal(connected.providerLabel, 'MetaMask');
   });
 
-  it('lê saldos individuais de USDC e USDT por rede respeitando restrições e soma decimais 6 e 18 sem perda de precisão', async () => {
+  it('lê saldos individuais de USDC e USDT por rede respeitando restrições e soma decimais mistos sem perda de precisão', async () => {
     const connected = await connectWalletProvider('sandbox-a');
     const baseBal = await readWalletNetworkBalances(connected, 'base');
     assert.equal(baseBal.tokens.USDC.supported, true);
     assert.equal(baseBal.tokens.USDC.formatted, '2.450');
     assert.equal(baseBal.tokens.USDT.supported, false);
     assert.equal(baseBal.tokens.USDT.status, 'unsupported');
+    assert.equal(baseBal.nativeSymbol, 'ETH');
+    assert.equal(baseBal.nativeStatus, 'ok');
 
-    const bscBal = await readWalletNetworkBalances(connected, 'bsc');
-    assert.equal(bscBal.tokens.USDC.supported, false);
-    assert.equal(bscBal.tokens.USDT.supported, true);
-    assert.equal(bscBal.tokens.USDT.decimals, 18);
-    assert.equal(bscBal.tokens.USDT.formatted, '2.450');
+    const polygonBal = await readWalletNetworkBalances(connected, 'polygon');
+    assert.equal(polygonBal.tokens.USDC.supported, true);
+    assert.equal(polygonBal.tokens.USDT.supported, true);
+    assert.equal(polygonBal.tokens.USDT.decimals, 6);
+    assert.equal(polygonBal.tokens.USDT.formatted, '2.450');
+    assert.equal(polygonBal.nativeSymbol, 'POL');
 
     const all = await readAllMainnetBalances(connected);
     const usdcSummary = summarizeTokenBalances(all, 'USDC');
     const usdtSummary = summarizeTokenBalances(all, 'USDT');
     assert.equal(usdcSummary.supportedNetworksCount, 4); // Base, Polygon, Arbitrum, Optimism
     assert.equal(usdcSummary.totalFormatted, '9.800');
-    assert.equal(usdtSummary.supportedNetworksCount, 4); // Polygon, Arbitrum, Optimism, BNB Chain
-    assert.equal(usdtSummary.totalFormatted, '9.800');
+    assert.equal(usdtSummary.supportedNetworksCount, 3); // Polygon, Arbitrum, Optimism
+    assert.equal(usdtSummary.totalFormatted, '7.350');
 
-    // Soma mista de Polygon USDT (6 decimais: 10.50) + BSC USDT (18 decimais: 20.25) = 30.75
+    // Soma mista de decimais (6 decimais: 10.50 + 18 decimais: 20.25) = 30.75
     const mixedUsdt = summarizeTokenBalances(
       [
         {
@@ -296,14 +299,14 @@ describe('src/lib/wallet — detecção, sandbox determinístico, silent check e
           },
         },
         {
-          networkKey: 'bsc',
-          networkName: 'BNB Chain',
-          shortName: 'BNB Chain',
-          chainId: 56,
-          nativeSymbol: 'BNB',
+          networkKey: 'arbitrum',
+          networkName: 'Arbitrum One',
+          shortName: 'Arbitrum',
+          chainId: 42161,
+          nativeSymbol: 'ETH',
           nativeBalanceWei: '0',
           tokens: {
-            USDC: { symbol: 'USDC', supported: false, status: 'unsupported', balanceSmallest: '0', decimals: 6, formatted: '—' },
+            USDC: { symbol: 'USDC', supported: true, status: 'ok', balanceSmallest: '0', decimals: 6, formatted: '0' },
             USDT: { symbol: 'USDT', supported: true, status: 'ok', balanceSmallest: '20250000000000000000', decimals: 18, formatted: '20,25' },
           },
         },

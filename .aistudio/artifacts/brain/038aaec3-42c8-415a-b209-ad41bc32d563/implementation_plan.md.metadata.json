@@ -1,0 +1,6 @@
+{
+  "summary": "Detailed feasibility analysis and implementation plan for adding an automatic Google-login embedded EVM wallet (hybrid custody), server-assisted signing/transfers alongside external wallets, and PIN-protected temporary 0x private key export for MetaMask import.",
+  "updatedAt": "2026-11-30T16:36:01.684491659Z",
+  "requestFeedback": true,
+  "userFacing": true
+}

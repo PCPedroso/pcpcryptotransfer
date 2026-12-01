@@ -9,6 +9,18 @@ export type ChargeStatus = 'pendente' | 'paga' | 'expirada' | 'cancelada' | 'div
 export type TransferStatus = 'pendente' | 'confirmada' | 'falhou';
 export type FeeEntryStatus = 'aberta' | 'em_fatura' | 'paga' | 'cancelada';
 export type InvoiceStatus = 'aberta' | 'fechada' | 'paga' | 'vencida';
+export type EmbeddedEncryptionMode = 'google_only' | 'google_plus_pin';
+
+export interface EmbeddedWalletStatus {
+  exists: boolean;
+  address: `0x${string}` | null;
+  encryptionMode: EmbeddedEncryptionMode;
+  hasPin: boolean;
+  pinUnlocked: boolean;
+  pinLockedUntil: string | null;
+  lastExportedAt: string | null;
+  createdAt: string | null;
+}
 
 export const HARD_MAX_FEE_BPS = 200; // Teto absoluto de 2,00% fixo no código
 export const QUOTE_REFRESH_SECONDS = 60;

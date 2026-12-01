@@ -4,6 +4,26 @@ Todas as alterações relevantes do **PCP Crypto Transfer** (mudanças em fluxos
 
 ---
 
+## [2026-11-30] - Carteira Embutida via Login Google, PIN Opcional e Exportação de Chave Privada
+
+### Novidades
+- Adicionada a **Carteira Google Integrada (`google-embedded`)**, provisionada automaticamente no primeiro login Google para usuários sem carteira prévia (mantendo intactos vínculos existentes de MetaMask, Rabby, Coinbase Wallet e Sandbox Admin). [`acesso-e-carteira`] [`overview`]
+- Implementado cofre criptográfico no servidor (`AES-256-GCM` com AAD + `scrypt` para PIN opcional) com assinatura `EIP-712` (`StepUpAction` e `MutualLinkAccept`) e transmissão direta `ERC-20` sem necessidade de extensão de navegador. [`acesso-e-carteira`] [`settings`] [`api-webhooks-e-eventos`]
+- Adicionada exportação segura da chave privada (`0x`) em fluxo de 2 etapas com mascaramento padrão, exibição efêmera de `30s` e guia de importação em 3 passos no MetaMask. [`settings`]
+
+### Fluxos e Interface
+- Inserido comparativo transparente de prós e contras entre desbloqueio automático via Google e PIN criptográfico opcional em **Configurações**, destacando a responsabilidade irreversível ("com grandes poderes, vêm grandes responsabilidades"). [`settings`] [`acesso-e-carteira`]
+- Adicionados avisos claros na boas-vindas, modal de conexão, `Visão Geral` e `Configurações` reforçando que o **PCP Crypto Transfer** é uma carteira operacional de passagem (não é banco e não gera rendimentos). [`overview`] [`settings`] [`acesso-e-carteira`]
+- Criado modal de confirmação prévia para operações da Carteira Google com solicitação do PIN apenas quando configurado e bloqueado na sessão atual. [`acesso-e-carteira`] [`send`] [`charges`]
+
+### Regras, Limites e Taxas
+- Quando o PIN opcional está ativo, ele cifra criptograficamente a chave privada sem mecanismo de recuperação por suporte ou login Google; `5` tentativas incorretas bloqueiam por `15 min` e `8` tentativas por `60 min`, restando apenas substituição explícita por uma nova carteira vazia em caso de esquecimento. [`settings`] [`acesso-e-carteira`]
+
+### API, Webhooks e Eventos
+- Adicionados `POST /api/v1/auth/embedded/provision`, `GET /api/v1/wallet/embedded/status`, `POST /api/v1/wallet/embedded/unlock`, `POST /api/v1/wallet/embedded/pin`, `DELETE /api/v1/wallet/embedded/pin`, `POST /api/v1/wallet/embedded/export`, `POST /api/v1/wallet/embedded/reset`, `POST /api/v1/wallet/embedded/sign-typed` e `POST /api/v1/wallet/embedded/transfer-erc20`. [`api-webhooks-e-eventos`]
+
+---
+
 ## [2026-11-30] - Governança Documental, Modo Visualização e Administração
 
 ### Novidades

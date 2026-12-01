@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, CheckCircle2, Info, Lock, RefreshCw, Send, ShieldCheck, Timer, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, Fuel, Info, Lock, RefreshCw, Send, ShieldCheck, Timer, Wallet } from 'lucide-react';
 import { NETWORK_LIST, getNetworkConfig, type NetworkKey, type TokenSymbol } from '../../shared/networks.ts';
 import {
   formatBrlFromCents,
@@ -43,7 +43,10 @@ export function SendPage({
   onSuccessNavigateHistory,
   onRefreshData,
 }: Props) {
-  const activeContacts = useMemo(() => contacts.filter((c) => c.status !== 'bloqueado'), [contacts]);
+  const activeContacts = useMemo(
+    () => contacts.filter((c) => c.status !== 'bloqueado' && Boolean(getNetworkConfig(c.network))),
+    [contacts]
+  );
   const [contactId, setContactId] = useState<string>('');
   const selectedContact = activeContacts.find((c) => c.id === contactId) ?? null;
   const [previewNetwork, setPreviewNetwork] = useState<NetworkKey>('base');
@@ -107,6 +110,15 @@ export function SendPage({
   }, [wallet, networkKey, cachedNetworkBalance]);
 
   const activeNetworkBalance = fetchedNetworkBalance ?? cachedNetworkBalance;
+  const nativeGasSymbol = activeNetworkBalance?.nativeSymbol ?? networkConfig?.nativeCurrencySymbol ?? 'ETH';
+  const hasZeroNativeGas = useMemo(() => {
+    if (!wallet || !activeNetworkBalance || activeNetworkBalance.nativeStatus === 'error') return false;
+    try {
+      return BigInt(activeNetworkBalance.nativeBalanceWei) === 0n;
+    } catch {
+      return false;
+    }
+  }, [wallet, activeNetworkBalance]);
 
   const rateBrl = quote ? (token === 'USDC' ? quote.usdcBrl : quote.usdtBrl) : 5.75;
 
@@ -314,10 +326,7 @@ export function SendPage({
                 estBrl = formatBrlFromCents(Math.round(units * tokenRate * 100));
               }
 
-              const restrictionReason =
-                networkKey === 'bsc'
-                  ? 'Sem emissor Circle nativo na BNB Chain'
-                  : 'Apenas USDC nativo habilitado nesta rede';
+              const restrictionReason = 'Apenas USDC nativo habilitado nesta rede';
 
               return (
                 <button
@@ -386,28 +395,52 @@ export function SendPage({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border)] pt-2.5 text-xs text-[var(--app-text-muted)] tabular-nums">
-            <span className="font-mono text-[11px]">
-              {wallet && activeNetworkBalance
-                ? `${formatTokenUnits(activeNetworkBalance.nativeBalanceWei, 18, 5)} ${activeNetworkBalance.nativeSymbol}`
-                : `— ${networkConfig?.nativeCurrencySymbol ?? ''}`}{' '}
-              · Gás estimado ~R$ {networkConfig?.estimatedGasBrl.toFixed(2).replace('.', ',')}
-            </span>
-            {wallet ? (
-              <button
-                type="button"
-                onClick={() => {
-                  void loadNetworkBalances();
-                  if (onRefreshBalances) void onRefreshBalances();
-                }}
-                disabled={loadingNetworkBalance}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--app-accent-fg)] hover:underline disabled:opacity-50 cursor-pointer"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loadingNetworkBalance ? 'animate-spin' : ''}`} />
-                Atualizar
-              </button>
-            ) : (
-              <span>Saldos disponíveis após conectar carteira</span>
+          <div className="flex flex-col gap-1.5 border-t border-[var(--app-border)] pt-2.5 text-xs text-[var(--app-text-muted)] tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--app-text)]">
+                <Fuel className="h-3.5 w-3.5 text-[var(--app-accent-fg)] shrink-0" aria-hidden="true" />
+                <span>
+                  Saldo de gás ({nativeGasSymbol}):{' '}
+                  <strong>
+                    {!wallet
+                      ? `— ${nativeGasSymbol}`
+                      : activeNetworkBalance?.nativeStatus === 'error'
+                        ? 'Falha ao consultar'
+                        : activeNetworkBalance
+                          ? `${formatTokenUnits(activeNetworkBalance.nativeBalanceWei, 18, 5)} ${nativeGasSymbol}`
+                          : loadingNetworkBalance
+                            ? '...'
+                            : `0 ${nativeGasSymbol}`}
+                  </strong>
+                </span>
+                <span className="text-[var(--app-text-muted)]">
+                  · Est. ~R$ {networkConfig?.estimatedGasBrl.toFixed(2).replace('.', ',')}
+                </span>
+              </span>
+              {wallet ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void loadNetworkBalances();
+                    if (onRefreshBalances) void onRefreshBalances();
+                  }}
+                  disabled={loadingNetworkBalance}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--app-accent-fg)] hover:underline disabled:opacity-50 cursor-pointer"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loadingNetworkBalance ? 'animate-spin' : ''}`} />
+                  Atualizar
+                </button>
+              ) : (
+                <span>Saldos disponíveis após conectar carteira</span>
+              )}
+            </div>
+            {hasZeroNativeGas && (
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  Sem saldo de {nativeGasSymbol} para taxa de gás em {networkConfig?.shortName ?? networkKey}. Deposite {nativeGasSymbol} na sua carteira antes de assinar.
+                </span>
+              </div>
             )}
           </div>
         </div>
@@ -749,6 +782,20 @@ export function SendPage({
                   ~R$ {networkConfig?.estimatedGasBrl.toFixed(2).replace('.', ',')}
                 </dd>
               </div>
+              {activeNetworkBalance && (
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-[var(--app-text-muted)]">Saldo de gás ({nativeGasSymbol})</dt>
+                  <dd
+                    className={`font-mono tabular-nums shrink-0 ${
+                      hasZeroNativeGas ? 'font-semibold text-amber-700 dark:text-amber-300' : 'text-[var(--app-text)]'
+                    }`}
+                  >
+                    {activeNetworkBalance.nativeStatus === 'error'
+                      ? 'Indisponível'
+                      : `${formatTokenUnits(activeNetworkBalance.nativeBalanceWei, 18, 5)} ${nativeGasSymbol}`}
+                  </dd>
+                </div>
+              )}
             </dl>
 
             <div className="p-3 rounded-lg bg-[var(--app-surface-alt)] border border-[var(--app-border)] flex items-start gap-2.5 text-xs text-[var(--app-text-muted)]">

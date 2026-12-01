@@ -114,19 +114,19 @@ describe('server/quotes — taxas, travas de cotação e circuit breakers', () =
       assert.equal(lockBrl.lock.feeUsdMicros, 50_000); // piso US$ 0,05
     }
 
-    // Modo Token na BSC (USDT 18 decimais): 20 USDT a R$ 5,50 => R$ 110,00 = 11000 centavos
+    // Modo Token na Polygon (USDT 6 decimais): 20 USDT a R$ 5,50 => R$ 110,00 = 11000 centavos
     const lockToken = await createServerQuoteLock({
       userId,
       opType: 'charge',
-      network: 'bsc',
+      network: 'polygon',
       token: 'USDT',
       inputMode: 'token',
-      tokenAmountSmallest: '20000000000000000000',
+      tokenAmountSmallest: '20000000',
     });
     assert.equal(lockToken.ok, true);
     if (lockToken.ok) {
       assert.equal(lockToken.lock.brlCents, 11000);
-      assert.equal(lockToken.lock.tokenDecimals, 18);
+      assert.equal(lockToken.lock.tokenDecimals, 6);
       assert.equal(lockToken.lock.feeBps, 100);
       assert.equal(lockToken.lock.feeUsdMicros, 200_000); // 1% de US$ 20 = US$ 0,20
     }

@@ -1,4 +1,19 @@
-import { ArrowRight, ArrowUpRight, ChevronRight, Link2, Receipt, RefreshCw, ShieldAlert, Users, Wallet } from 'lucide-react';
+import { useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  ChevronRight,
+  Copy,
+  Fuel,
+  Link2,
+  Receipt,
+  RefreshCw,
+  ShieldAlert,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import { MAINNET_NETWORKS, type TokenSymbol } from '../../shared/networks.ts';
 import {
   formatBrlFromCents,
@@ -9,7 +24,7 @@ import {
   type QuoteSnapshot,
   type UserProfile,
 } from '../../shared/types.ts';
-import { summarizeTokenBalances, type NetworkWalletBalances } from '../lib/wallet.ts';
+import { summarizeTokenBalances, type NetworkWalletBalances, type WalletProviderKind } from '../lib/wallet.ts';
 
 export type AppSection =
   | 'overview'
@@ -44,6 +59,8 @@ interface Props {
   balancesLoading?: boolean;
   onRefreshBalances?: () => void;
   walletProviderLabel?: string;
+  walletProviderKind?: WalletProviderKind | null;
+  onOpenSettings?: () => void;
   onNavigate: (section: AppSection) => void;
 }
 
@@ -54,6 +71,15 @@ function estimateBrlCentsFromSmallest18(totalSmallest18: string, rateBrl: number
     return Math.round((micros / 1_000_000) * rateBrl * 100);
   } catch {
     return 0;
+  }
+}
+
+function isZeroWei(wei: string | undefined): boolean {
+  if (!wei) return true;
+  try {
+    return BigInt(wei) === 0n;
+  } catch {
+    return true;
   }
 }
 
@@ -69,8 +95,12 @@ export function OverviewPage({
   balancesLoading = false,
   onRefreshBalances,
   walletProviderLabel,
+  walletProviderKind = null,
+  onOpenSettings,
   onNavigate,
 }: Props) {
+  const [copiedAddress, setCopiedAddress] = useState(false);
+
   const available24h = limits
     ? Math.max(0, limits.sendLimits.h24BrlCents - limits.sendLimits.used24hBrlCents)
     : 0;
@@ -78,6 +108,17 @@ export function OverviewPage({
   const tokenSummaries = walletBalances
     ? (['USDC', 'USDT'] as TokenSymbol[]).map((symbol) => summarizeTokenBalances(walletBalances, symbol))
     : null;
+
+  async function handleCopyPrimaryAddress() {
+    if (!user?.primaryAddress) return;
+    try {
+      await navigator.clipboard?.writeText(user.primaryAddress);
+      setCopiedAddress(true);
+      setTimeout(() => setCopiedAddress(false), 1800);
+    } catch {
+      // ignora indisponibilidade de clipboard
+    }
+  }
 
   return (
     <div className="flex flex-col gap-6 lg:gap-8">
@@ -97,6 +138,29 @@ export function OverviewPage({
           >
             Ver Faturas
           </button>
+        </div>
+      )}
+
+      {user && walletProviderKind === 'google-embedded' && (
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 sm:flex-row sm:items-center">
+          <div className="space-y-1 text-xs text-amber-900 dark:text-amber-200">
+            <div className="font-semibold">
+              Carteira Google de passagem · Não somos banco e não há rendimentos
+            </div>
+            <p className="leading-relaxed">
+              Mantenha aqui apenas o saldo operacional para envios e cobranças (lembrando de deixar um pouco de gas nativo na rede escolhida). Para guardar reservas, exporte a chave privada ou transfira para MetaMask/Rabby em{' '}
+              <strong>Configurações</strong>, onde também é possível ativar um PIN opcional.
+            </p>
+          </div>
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="min-h-[40px] shrink-0 whitespace-nowrap rounded-lg border border-amber-600/30 bg-[var(--app-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--app-text)] hover:border-[var(--app-accent)] cursor-pointer"
+            >
+              PIN e Exportação
+            </button>
+          )}
         </div>
       )}
 
@@ -209,6 +273,91 @@ export function OverviewPage({
               );
             })}
           </div>
+
+          <article
+            aria-labelledby="gas-balances-heading"
+            className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5 flex flex-col gap-4"
+          >
+            <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Fuel className="h-4 w-4 shrink-0 text-[var(--app-accent-fg)] mt-0.5" aria-hidden="true" />
+                <div className="min-w-0">
+                  <h3 id="gas-balances-heading" className="text-sm font-semibold text-[var(--app-text)]">
+                    Saldo de Gás por Rede (ETH e POL)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[var(--app-text-muted)]">
+                    Assinaturas de login e autorização são gratuitas; envios e quitações consomem gás nativo na rede escolhida.
+                  </p>
+                </div>
+              </div>
+              {user.primaryAddress && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPrimaryAddress()}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] text-xs font-medium text-[var(--app-text)] hover:border-[var(--app-accent)] transition-colors self-start sm:self-auto whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {copiedAddress ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                      Endereço copiado
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5 text-[var(--app-accent-fg)]" />
+                      Copiar endereço 0x
+                    </>
+                  )}
+                </button>
+              )}
+            </header>
+
+            <div className="border-t border-[var(--app-border)] pt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 lg:divide-x lg:divide-[var(--app-border)]">
+              {MAINNET_NETWORKS.map((net) => {
+                const netBal = walletBalances?.find((b) => b.networkKey === net.key);
+                const nativeSymbol = netBal?.nativeSymbol ?? net.nativeCurrencySymbol;
+                const nativeErr = netBal?.nativeStatus === 'error';
+                const zeroGas = netBal ? isZeroWei(netBal.nativeBalanceWei) : false;
+
+                return (
+                  <div
+                    key={net.key}
+                    className="flex flex-col gap-1 lg:px-4 first:lg:pl-0 last:lg:pr-0"
+                  >
+                    <div className="flex items-center gap-1.5 text-xs text-[var(--app-text-muted)]">
+                      <span className="font-medium text-[var(--app-text)]">{net.shortName}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono">{nativeSymbol}</span>
+                    </div>
+
+                    <p className="font-mono text-base font-semibold text-[var(--app-text)] tabular-nums">
+                      {!netBal
+                        ? balancesLoading
+                          ? '...'
+                          : `— ${nativeSymbol}`
+                        : nativeErr
+                          ? `Falha RPC (${nativeSymbol})`
+                          : `${formatTokenUnits(netBal.nativeBalanceWei, 18, 5)} ${nativeSymbol}`}
+                    </p>
+
+                    {nativeErr ? (
+                      <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                        Não foi possível consultar
+                      </p>
+                    ) : netBal && zeroGas ? (
+                      <p className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        Sem gás · deposite {nativeSymbol}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-[var(--app-text-muted)] tabular-nums">
+                        Gás est. ~R$ {net.estimatedGasBrl.toFixed(2).replace('.', ',')}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </article>
         </section>
       )}
 

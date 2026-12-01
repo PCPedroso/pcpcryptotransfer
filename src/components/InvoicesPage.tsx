@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { CheckCircle2, CreditCard, ShieldCheck, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, CreditCard, Fuel, ShieldCheck, X } from 'lucide-react';
 import { MAINNET_NETWORKS, getNetworkConfig, type NetworkKey, type TokenSymbol } from '../../shared/networks.ts';
 import {
   TIER_CYCLE_META,
   formatBrlFromCents,
+  formatTokenUnits,
   formatUsdFromMicros,
   type LimitUsageSummary,
   type QuoteSnapshot,
@@ -11,8 +12,10 @@ import {
 import { apiRequest } from '../lib/api.ts';
 import {
   executeDirectErc20Transfer,
+  readWalletNetworkBalances,
   signTypedDataWithWallet,
   type ConnectedWalletState,
+  type NetworkWalletBalances,
 } from '../lib/wallet.ts';
 
 export interface InvoiceItem {
@@ -42,6 +45,7 @@ export interface FeeEntryItem {
 
 interface Props {
   wallet?: ConnectedWalletState | null;
+  walletBalances?: NetworkWalletBalances[];
   invoices: InvoiceItem[];
   feeEntries: FeeEntryItem[];
   reconciliation: {
@@ -66,6 +70,7 @@ const STEP_UP_TYPES = {
 
 export function InvoicesPage({
   wallet = null,
+  walletBalances,
   invoices,
   feeEntries,
   reconciliation,
@@ -80,6 +85,41 @@ export function InvoicesPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [fetchedPayBalance, setFetchedPayBalance] = useState<NetworkWalletBalances | null>(null);
+  const [loadingPayBalance, setLoadingPayBalance] = useState(false);
+
+  const cachedPayBalance = useMemo(
+    () => walletBalances?.find((b) => b.networkKey === payNet) ?? null,
+    [walletBalances, payNet]
+  );
+  const activePayBalance = fetchedPayBalance ?? cachedPayBalance;
+  const payNetConfig = getNetworkConfig(payNet);
+  const payGasSymbol = activePayBalance?.nativeSymbol ?? payNetConfig?.nativeCurrencySymbol ?? 'ETH';
+  const hasZeroPayGas = useMemo(() => {
+    if (!wallet || !activePayBalance || activePayBalance.nativeStatus === 'error') return false;
+    try {
+      return BigInt(activePayBalance.nativeBalanceWei) === 0n;
+    } catch {
+      return false;
+    }
+  }, [wallet, activePayBalance]);
+
+  useEffect(() => {
+    setFetchedPayBalance(null);
+    if (!payingInv || !wallet || cachedPayBalance) return;
+    let active = true;
+    setLoadingPayBalance(true);
+    void readWalletNetworkBalances(wallet, payNet)
+      .then((res) => {
+        if (active) setFetchedPayBalance(res);
+      })
+      .finally(() => {
+        if (active) setLoadingPayBalance(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [payingInv, wallet, payNet, cachedPayBalance]);
 
   const cycleMeta = limits ? TIER_CYCLE_META[limits.tier] : TIER_CYCLE_META.N0;
   const oldestOpenFee = feeEntries.find((e) => e.status === 'aberta' || e.status === 'em_fatura');
@@ -518,12 +558,35 @@ export function InvoicesPage({
               />
             </div>
 
-            <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] p-3 text-xs text-[var(--app-text-muted)] space-y-1">
+            <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-alt)] p-3 text-xs text-[var(--app-text-muted)] space-y-2">
               <div className="flex items-center gap-1.5 font-medium text-[var(--app-text)]">
                 <ShieldCheck className="h-4 w-4 text-[var(--app-accent-fg)]" />
-                Tesouro oficial ({getNetworkConfig(payNet)?.name})
+                Tesouro oficial ({payNetConfig?.name})
               </div>
-              <div className="break-all font-mono text-[11px]">{getNetworkConfig(payNet)?.treasuryAddress}</div>
+              <div className="break-all font-mono text-[11px]">{payNetConfig?.treasuryAddress}</div>
+              <div className="border-t border-[var(--app-border)] pt-2 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[var(--app-text-muted)]">
+                    <Fuel className="h-3.5 w-3.5 text-[var(--app-accent-fg)] shrink-0" aria-hidden="true" />
+                    Saldo de gás ({payGasSymbol})
+                  </span>
+                  <span className="font-mono font-medium text-[var(--app-text)] tabular-nums">
+                    {activePayBalance?.nativeStatus === 'error'
+                      ? 'Falha ao consultar'
+                      : activePayBalance
+                        ? `${formatTokenUnits(activePayBalance.nativeBalanceWei, 18, 5)} ${payGasSymbol}`
+                        : loadingPayBalance
+                          ? '...'
+                          : `— ${payGasSymbol}`}
+                  </span>
+                </div>
+                {hasZeroPayGas && (
+                  <p className="flex items-center gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Sem saldo de {payGasSymbol} para taxa de gás nesta rede.
+                  </p>
+                )}
+              </div>
               <p className="text-[11px]">
                 Pagamento a maior fica como crédito para a próxima fatura; nunca há devolução automática.
               </p>

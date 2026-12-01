@@ -15,9 +15,29 @@ import {
   type TokenSymbol,
 } from '../../shared/networks.ts';
 import { formatTokenUnits } from '../../shared/types.ts';
+import { apiRequest } from './api.ts';
 
 export type InjectedWalletKind = 'metamask' | 'rabby' | 'coinbase' | 'other';
-export type WalletProviderKind = InjectedWalletKind | 'sandbox-a' | 'sandbox-b';
+export type WalletProviderKind = InjectedWalletKind | 'google-embedded' | 'sandbox-a' | 'sandbox-b';
+
+export interface EmbeddedActionRequest {
+  kind: 'sign-typed' | 'transfer-erc20';
+  title: string;
+  description: string;
+  networkKey?: NetworkKey;
+  tokenSymbol?: TokenSymbol;
+  to?: `0x${string}`;
+  amountFormatted?: string;
+  primaryType?: string;
+}
+
+let embeddedActionPrompter: ((request: EmbeddedActionRequest) => Promise<void>) | null = null;
+
+export function setEmbeddedActionPrompter(
+  prompter: ((request: EmbeddedActionRequest) => Promise<void>) | null
+): void {
+  embeddedActionPrompter = prompter;
+}
 
 export interface Eip1193Provider {
   isMetaMask?: boolean;
@@ -209,6 +229,17 @@ export async function checkSilentLinkedWalletAccount(
   addressMatch: boolean;
   currentAddress: `0x${string}` | null;
 }> {
+  if (kind === 'google-embedded') {
+    const validAddr = /^0x[a-fA-F0-9]{40}$/.test(expectedAddress)
+      ? getAddress(expectedAddress)
+      : null;
+    return {
+      available: true,
+      addressMatch: Boolean(validAddr),
+      currentAddress: validAddr,
+    };
+  }
+
   if (kind === 'sandbox-a' || kind === 'sandbox-b') {
     const acc = await getSandboxAccount(kind === 'sandbox-a' ? 'a' : 'b');
     return {
@@ -245,6 +276,10 @@ export async function connectWalletProvider(
   kind: WalletProviderKind,
   preferredAddress?: string
 ): Promise<ConnectedWalletState> {
+  if (kind === 'google-embedded') {
+    throw new Error('A Carteira Google integrada é autenticada automaticamente pelo servidor.');
+  }
+
   if (kind === 'sandbox-a' || kind === 'sandbox-b') {
     const acc = await getSandboxAccount(kind === 'sandbox-a' ? 'a' : 'b');
     return {
@@ -309,6 +344,9 @@ export async function signMessageWithWallet(
   wallet: ConnectedWalletState,
   message: string
 ): Promise<`0x${string}`> {
+  if (wallet.providerKind === 'google-embedded') {
+    throw new Error('A Carteira Google integrada não usa assinatura SIWE manual.');
+  }
   if (wallet.isSandbox) {
     const acc = await getSandboxAccount(wallet.providerKind === 'sandbox-a' ? 'a' : 'b');
     return acc.signMessage({ message });
@@ -334,6 +372,35 @@ export async function signTypedDataWithWallet<
     message: Record<string, unknown>;
   }
 ): Promise<`0x${string}`> {
+  if (wallet.providerKind === 'google-embedded') {
+    if (params.primaryType !== 'StepUpAction' && params.primaryType !== 'MutualLinkAccept') {
+      throw new Error('Tipo de assinatura EIP-712 não permitido para a Carteira Google.');
+    }
+    if (embeddedActionPrompter) {
+      const actionLabel =
+        params.primaryType === 'MutualLinkAccept'
+          ? 'Aceitar vínculo mútuo'
+          : typeof params.message.action === 'string'
+            ? params.message.action.replace(/_/g, ' ')
+            : 'Assinatura de confirmação';
+      await embeddedActionPrompter({
+        kind: 'sign-typed',
+        title: 'Confirmar assinatura na Carteira Google',
+        description: `Autorizar operação "${actionLabel}" com assinatura EIP-712.`,
+        primaryType: params.primaryType,
+      });
+    }
+    const res = await apiRequest<{ signature: `0x${string}` }>('/wallet/embedded/sign-typed', {
+      method: 'POST',
+      body: {
+        chainId: params.domain.chainId,
+        primaryType: params.primaryType,
+        message: params.message,
+      },
+    });
+    return res.signature;
+  }
+
   if (wallet.isSandbox) {
     const acc = await getSandboxAccount(wallet.providerKind === 'sandbox-a' ? 'a' : 'b');
     return acc.signTypedData(params as Parameters<typeof acc.signTypedData>[0]);
@@ -370,6 +437,7 @@ export interface NetworkWalletBalances {
   chainId: number;
   nativeSymbol: string;
   nativeBalanceWei: string;
+  nativeStatus?: 'ok' | 'error';
   tokens: Record<TokenSymbol, TokenBalanceEntry>;
 }
 
@@ -448,6 +516,7 @@ export async function readWalletNetworkBalances(
       chainId: 0,
       nativeSymbol: 'ETH',
       nativeBalanceWei: '0',
+      nativeStatus: 'error',
       tokens: {
         USDC: { symbol: 'USDC', supported: false, status: 'unsupported', balanceSmallest: '0', decimals: 6, formatted: '—' },
         USDT: { symbol: 'USDT', supported: false, status: 'unsupported', balanceSmallest: '0', decimals: 6, formatted: '—' },
@@ -490,6 +559,7 @@ export async function readWalletNetworkBalances(
       chainId: net.chainId,
       nativeSymbol: net.nativeCurrencySymbol,
       nativeBalanceWei: '15000000000000000',
+      nativeStatus: 'ok',
       tokens,
     };
   }
@@ -501,8 +571,12 @@ export async function readWalletNetworkBalances(
       });
 
       const supportedEntries = symbols.filter((sym) => Boolean(net.tokens[sym]));
+      let nativeOk = true;
       const [nativeBal, ...tokenResults] = await Promise.all([
-        client.getBalance({ address: wallet.address }).catch(() => 0n),
+        client.getBalance({ address: wallet.address }).catch(() => {
+          nativeOk = false;
+          return 0n;
+        }),
         ...supportedEntries.map((sym) =>
           client.readContract({
             address: net.tokens[sym]!.address,
@@ -546,6 +620,7 @@ export async function readWalletNetworkBalances(
         chainId: net.chainId,
         nativeSymbol: net.nativeCurrencySymbol,
         nativeBalanceWei: nativeBal.toString(),
+        nativeStatus: nativeOk ? 'ok' : 'error',
         tokens,
       };
     } catch {
@@ -582,6 +657,7 @@ export async function readWalletNetworkBalances(
     chainId: net.chainId,
     nativeSymbol: net.nativeCurrencySymbol,
     nativeBalanceWei: '0',
+    nativeStatus: 'error',
     tokens: errorTokens,
   };
 }
@@ -648,6 +724,31 @@ export async function executeDirectErc20Transfer(params: {
       b.toString(16).padStart(2, '0')
     ).join('');
     return `0xsandbox_${randomHex}` as `0x${string}`;
+  }
+
+  if (params.wallet.providerKind === 'google-embedded') {
+    const amountFormatted = formatTokenUnits(params.amountSmallest, tok.decimals);
+    if (embeddedActionPrompter) {
+      await embeddedActionPrompter({
+        kind: 'transfer-erc20',
+        title: `Confirmar envio on-chain (${params.tokenSymbol})`,
+        description: `Enviar ${amountFormatted} ${params.tokenSymbol} na rede ${net.name} usando sua Carteira Google.`,
+        networkKey: params.networkKey,
+        tokenSymbol: params.tokenSymbol,
+        to: params.to,
+        amountFormatted,
+      });
+    }
+    const res = await apiRequest<{ txHash: `0x${string}` }>('/wallet/embedded/transfer-erc20', {
+      method: 'POST',
+      body: {
+        networkKey: params.networkKey,
+        tokenSymbol: params.tokenSymbol,
+        to: params.to,
+        amountSmallest: params.amountSmallest,
+      },
+    });
+    return res.txHash;
   }
 
   const provider = params.wallet.provider ?? window.ethereum;

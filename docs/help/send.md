@@ -26,7 +26,7 @@ A tela **Enviar Stablecoin** permite enviar `USDC` ou `USDT` diretamente da sua 
 
 - **Simular valores livremente (mesmo sem carteira)**: Alterne entre entrada em `R$` ou em token (`USDC`/`USDT`), teste redes e confira a conversão estimada pela cotação vigente.
 - **Selecionar contato e token oficial**: Escolha um contato ativo (a rede é herdada do cadastro do contato) e selecione o token nativo disponível naquela rede.
-- **Consultar saldo da rede selecionada**: Veja o saldo disponível do token escolhido e do ativo de gás nativo (`ETH`, `POL` ou `BNB`) antes de revisar.
+- **Consultar saldo da rede selecionada**: Veja o saldo disponível do token escolhido e do ativo de gás nativo (`ETH` ou `POL`) antes de revisar, com alerta automático caso o gás esteja zerado.
 - **Travar cotação por 45 segundos**: Ao clicar para revisar o envio, o servidor gera uma trava de cotação (`quoteLock`) válida por `45` segundos e executa uma simulação prévia (`eth_call` + estimativa de gás).
 - **Assinar envio na carteira e registrar hash**: Você confirma a transação ERC-20 diretamente na sua carteira; após o envio, o hash é registrado e acompanhado pelo indexador até atingir as confirmações exigidas da rede.
 

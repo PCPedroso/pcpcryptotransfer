@@ -21,31 +21,33 @@ keywords:
 
 ## O que é e para que serve
 
-O **PCP Crypto Transfer** combina autenticação via **conta Google** (para identificar sua sessão e sincronizar preferências com segurança) com assinatura criptográfica **SIWE (EIP-4361)** da sua carteira Web3 pessoal. Você nunca entrega chaves privadas nem custódia dos seus fundos à plataforma.
+O **PCP Crypto Transfer** oferece duas modalidades de operação após o login com **conta Google**:
+1. **Carteira Google Integrada (padrão no primeiro acesso)**: uma carteira EVM operacional criada automaticamente para usuários sem carteira vinculada, permitindo começar sem instalar extensões de navegador.
+2. **Carteiras Web3 externas via SIWE (EIP-4361)**: MetaMask, Rabby Wallet, Coinbase Wallet ou qualquer provedor EIP-1193/EIP-6963 com autocustódia 100% externa.
+
+Em ambos os casos, o aplicativo atua como plataforma operacional de transferências e cobranças — **não somos banco, não remuneramos saldo e não oferecemos rendimentos**.
 
 ## O que é possível fazer aqui
 
-- **Entrar com Google**: Na tela inicial, clique em entrar com sua conta Google para acessar o painel da aplicação.
-- **Explorar em Modo visualização**: Mesmo sem conectar uma carteira cripto, você pode navegar por todas as abas (`Visão Geral`, `Enviar Stablecoin`, `Cobranças`, `Vínculos Mútuos`, `Contatos`, `Faturas e Taxas`, `Limites e Nível`, `Histórico` e `Configurações`) para consultar cotações, redes suportadas, regras de níveis e taxas.
-- **Conectar pelo botão único do topo**: O botão **Conectar** (ou o endereço compacto da carteira quando vinculada) fica centralizado na barra superior. Ao clicar nele, abre-se o modal para escolher MetaMask, Rabby, Coinbase Wallet ou carteira compatível EIP-1193/EIP-6963.
-- **Reconexão e desvinculação**: Quando você já vinculou uma carteira anteriormente, a barra superior facilita a reconexão ou permite desvincular a carteira salva da conta Google.
+- **Entrar com Google e começar pronto**: Quem entra pela primeira vez sem carteira vinculada recebe automaticamente uma **Carteira Google Integrada** pronta para visualizar a Visão Geral e receber `USDC`/`USDT`.
+- **Escolher proteção por PIN opcional**: Por padrão, a Carteira Google usa desbloqueio automático via login Google; em **Configurações**, o usuário pode ativar um **PIN criptográfico opcional** (com aviso transparente de benefícios e riscos) ou exportar sua chave privada (`0x`).
+- **Conectar ou trocar para MetaMask / Rabby / Coinbase**: Pelo botão da carteira na barra superior, é possível alternar para uma carteira de navegador com assinatura `SIWE (EIP-4361)` ou desvincular a carteira atual.
 - **Modo Sandbox Testnet (restrito a administradores)**: Sessões administrativas autenticadas podem testar fluxos simulados (`Sandbox A` e `Sandbox B`) sem movimentar fundos reais.
 
 ## Regras, limites, taxas e prazos aplicáveis
 
-- **Não custodial por princípio**: O sistema nunca solicita frase-semente (*seed phrase*) e nunca movimenta tokens sem sua assinatura direta na carteira.
-- **Assinatura SIWE (EIP-4361)**: Toda conexão de carteira gera um desafio temporário (`nonce` único) para provar a posse do endereço sem custo de gás.
-- **Ações bloqueadas sem carteira conectada**: Simulações finais com trava de cotação (`45s`), envio de tokens, emissão/pagamento de cobranças, assinatura EIP-712 de vínculos ou contatos, quitação de faturas e exportação de CSV exigem carteira conectada e autenticada.
-- **Uso em iframe/preview**: Em alguns navegadores incorporados, extensões de carteira podem exigir abertura em nova aba caso o provedor bloqueie janelas embutidas.
+- **Carteira operacional de passagem (Não somos banco)**: Como o aplicativo não gera rendimentos, evite guardar patrimônio ou reservas de longo prazo na Carteira Google; mantenha apenas o valor operacional e transfira reservas para sua carteira de autocustódia (MetaMask, Rabby ou hardware wallet).
+- **PIN opcional e responsabilidade real ("com grandes poderes, vêm grandes responsabilidades")**: Ao ativar o PIN criptográfico, a chave privada passa a exigir o PIN para descriptografia real. **Não existe recuperação de PIN por e-mail, suporte ou login Google**: quem esquecer o PIN perde o acesso aos ativos daquele endereço e só poderá substituí-lo por uma nova carteira vazia.
+- **Gás nativo on-chain**: Assinaturas `SIWE` e `EIP-712` são gratuitas; envios reais de `USDC`/`USDT` exigem pequeno saldo do ativo nativo da rede (`ETH` ou `POL`) para taxa de rede, visível na **Visão Geral** e antes de confirmar operações.
 - **Restrição Sandbox**: Endereços Sandbox (`sandbox-a` / `sandbox-b`) ficam bloqueados para contas não administrativas.
 
 ## Perguntas frequentes
 
-**Posso olhar o aplicativo antes de conectar minha MetaMask ou Rabby?**
-Sim. Após o login com Google, o Modo visualização libera a navegação completa por todas as telas e exibe um aviso de destaque no topo lembrando quando uma ação depende da carteira conectada.
+**Preciso instalar MetaMask antes de criar conta?**
+Não. No primeiro login com Google sem carteira prévia, uma Carteira Google Integrada é provisionada automaticamente. Quando quiser usar MetaMask ou Rabby, você pode exportar a chave (`0x`) ou conectar sua carteira externa pelo topo da tela.
 
-**Por que o botão "Conectar" aparece apenas na barra superior?**
-Para manter a interface limpa e previsível: em vez de repetir botões de conexão em cada cartão, toda gestão de conexão, reconexão ou desvinculação fica concentrada no topo da tela.
+**Sou obrigado a cadastrar um PIN na Carteira Google?**
+Não. O PIN é totalmente opcional. Sem PIN, você prioriza conveniência e recuperação via conta Google; com PIN, você adiciona proteção criptográfica forte contra acesso indevido à conta Google, assumindo o risco de perda definitiva caso esqueça o PIN.
 
-**Conectar a carteira custa alguma taxa na blockchain?**
+**Conectar a carteira externa custa alguma taxa na blockchain?**
 Não. A autenticação SIWE e as autorizações EIP-712 são assinaturas off-chain gratuitas. Só há taxa de rede (gás) quando você envia uma transação real on-chain.

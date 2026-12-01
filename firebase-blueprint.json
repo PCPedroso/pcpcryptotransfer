@@ -63,7 +63,7 @@
         },
         "providerKind": {
           "type": "string",
-          "enum": ["metamask", "rabby", "coinbase", "other", "sandbox-a", "sandbox-b"]
+          "enum": ["google-embedded", "metamask", "rabby", "coinbase", "other", "sandbox-a", "sandbox-b"]
         },
         "providerLabel": {
           "type": "string",
